@@ -12,3 +12,7 @@ errors.too_many_requests: "Too many requests to MY-DOC API. Please try again lat
 errors.server_error: "MY-DOC API encountered a server error. Please try again later."
 errors.api_request_rejected: "MY-DOC API rejected the request."
 errors.unexpected_http_error: "MY-DOC API returned an unexpected error."
+session.invalid_display_name: "Enter a display name from 1 to 120 characters."
+session.not_signed_in: "Sign in before using MY-DOC data."
+session.storage_unavailable: "Unable to access the local MY-DOC session storage."
+session.storage_invalid: "The local MY-DOC session is invalid. Sign in again."

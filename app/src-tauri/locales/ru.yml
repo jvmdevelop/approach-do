@@ -12,3 +12,7 @@ errors.too_many_requests: "Слишком много запросов к MY-DOC 
 errors.server_error: "В MY-DOC API произошла ошибка сервера. Попробуйте позже."
 errors.api_request_rejected: "MY-DOC API отклонил запрос."
 errors.unexpected_http_error: "MY-DOC API вернул непредвиденную ошибку."
+session.invalid_display_name: "Введите отображаемое имя длиной от 1 до 120 символов."
+session.not_signed_in: "Войдите в приложение перед работой с данными MY-DOC."
+session.storage_unavailable: "Не удалось получить доступ к локальному хранилищу сессии MY-DOC."
+session.storage_invalid: "Локальная сессия MY-DOC повреждена. Войдите заново."

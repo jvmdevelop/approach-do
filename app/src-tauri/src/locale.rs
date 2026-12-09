@@ -1,6 +1,5 @@
 use sys_locale::get_locale;
 
-/// Выбирает доступный resource bundle по языку операционной системы.
 pub fn configure_system_locale() {
     rust_i18n::set_locale(language_from(get_locale().as_deref()));
 }

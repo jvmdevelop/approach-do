@@ -1,4 +1,4 @@
-use std::{str::FromStr, time::Duration};
+use std::{str::FromStr, sync::Arc, time::Duration};
 
 use reqwest::{
     Client, Method,
@@ -17,7 +17,7 @@ const MIN_REQUEST_INTERVAL: Duration = Duration::from_secs(2);
 pub struct MyDocClient {
     http: Client,
     token: RwLock<Option<HeaderValue>>,
-    rate_limiter: RateLimiter,
+    rate_limiter: Arc<RateLimiter>,
 }
 
 impl Default for MyDocClient {
@@ -31,14 +31,40 @@ impl MyDocClient {
         Self {
             http: Client::new(),
             token: RwLock::new(None),
-            rate_limiter: RateLimiter::new(MIN_REQUEST_INTERVAL),
+            rate_limiter: Arc::new(RateLimiter::new(MIN_REQUEST_INTERVAL)),
+        }
+    }
+
+    pub fn from_token(token: &str) -> Result<Self, ApiError> {
+        Ok(Self {
+            http: Client::new(),
+            token: RwLock::new(Some(Self::parse_token(token)?)),
+            rate_limiter: Arc::new(RateLimiter::new(MIN_REQUEST_INTERVAL)),
+        })
+    }
+
+    /// Creates an isolated credential holder sharing the app-wide API quota.
+    pub(crate) fn token_candidate(&self) -> Self {
+        Self {
+            http: self.http.clone(),
+            token: RwLock::new(None),
+            rate_limiter: Arc::clone(&self.rate_limiter),
         }
     }
 
     pub async fn configure_token(&self, token: String) -> Result<(), ApiError> {
-        let token = HeaderValue::from_str(token.trim()).map_err(|_| ApiError::InvalidToken)?;
+        let token = Self::parse_token(&token)?;
         *self.token.write().await = Some(token);
         Ok(())
+    }
+
+    /// Removes the credential when the application user signs out.
+    pub async fn clear_token(&self) {
+        *self.token.write().await = None;
+    }
+
+    fn parse_token(token: &str) -> Result<HeaderValue, ApiError> {
+        HeaderValue::from_str(token.trim()).map_err(|_| ApiError::InvalidToken)
     }
 
     pub async fn list(
