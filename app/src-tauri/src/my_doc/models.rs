@@ -5,7 +5,6 @@ use serde_json::Value;
 
 pub type Query = BTreeMap<String, String>;
 
-/// Стандартный конверт ответа MY-DOC.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApiResponse<T> {
     #[serde(rename = "IsSuccess")]
@@ -18,7 +17,6 @@ pub struct ApiResponse<T> {
     pub pagination: Option<Pagination>,
 }
 
-/// Offset- и cursor-пагинации различаются, поэтому поля хранятся без потерь.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Pagination {
     #[serde(flatten)]

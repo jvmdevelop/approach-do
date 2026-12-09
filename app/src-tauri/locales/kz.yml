@@ -1,5 +1,6 @@
 _version: 1
 errors.token_not_configured: "MY-DOC API токені бапталмаған."
+errors.unknown_clinic: "Таңдалған клиника қосымшаға қосылмаған."
 errors.invalid_token: "MY-DOC API токенінде жарамсыз таңбалар бар."
 errors.network_request_failed: "MY-DOC API қызметіне қосылу мүмкін болмады. Интернет қосылымын тексеріңіз."
 errors.invalid_api_response: "MY-DOC API жауабы жарамсыз пішімде келді."
@@ -12,7 +13,3 @@ errors.too_many_requests: "MY-DOC API қызметіне сұраулар тым
 errors.server_error: "MY-DOC API серверінде қате орын алды. Кейінірек қайталап көріңіз."
 errors.api_request_rejected: "MY-DOC API сұрауды қабылдамады."
 errors.unexpected_http_error: "MY-DOC API күтпеген қате қайтарды."
-session.invalid_display_name: "Көрсетілетін атауды 1-120 таңба аралығында енгізіңіз."
-session.not_signed_in: "MY-DOC деректерімен жұмыс істеу үшін жүйеге кіріңіз."
-session.storage_unavailable: "MY-DOC сеансының жергілікті қоймасына қолжеткізу мүмкін болмады."
-session.storage_invalid: "MY-DOC жергілікті сеансы жарамсыз. Қайта кіріңіз."

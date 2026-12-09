@@ -2,7 +2,6 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::Mutex;
 
-/// Последовательно выдаёт разрешения на запросы с минимальным интервалом.
 pub(crate) struct RateLimiter {
     min_interval: Duration,
     last_request: Mutex<Option<Instant>>,

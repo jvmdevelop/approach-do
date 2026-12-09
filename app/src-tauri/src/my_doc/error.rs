@@ -6,6 +6,7 @@ use rust_i18n::t;
 #[derive(Debug)]
 pub enum ApiError {
     TokenNotConfigured,
+    UnknownClinic,
     InvalidToken,
     Transport(reqwest::Error),
     InvalidResponse(serde_json::Error),
@@ -23,6 +24,7 @@ impl ApiError {
     fn translation_key(&self) -> &'static str {
         match self {
             Self::TokenNotConfigured => "errors.token_not_configured",
+            Self::UnknownClinic => "errors.unknown_clinic",
             Self::InvalidToken => "errors.invalid_token",
             Self::Transport(_) => "errors.network_request_failed",
             Self::InvalidResponse(_) => "errors.invalid_api_response",
@@ -40,7 +42,6 @@ impl ApiError {
         }
     }
 
-    /// Техническая причина от MY-DOC для журналирования, но не для UI.
     pub fn api_message(&self) -> Option<&str> {
         match self {
             Self::Http { message, .. } | Self::RejectedByApi { message } => Some(message),

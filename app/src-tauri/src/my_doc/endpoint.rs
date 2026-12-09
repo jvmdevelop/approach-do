@@ -1,7 +1,6 @@
 use reqwest::Method;
 use serde::Deserialize;
 
-/// Разрешённые GET-коллекции. Нельзя отправить запрос на произвольный путь.
 #[derive(Debug, Clone, Copy, Deserialize)]
 pub enum Resource {
     #[serde(rename = "branches")]
@@ -79,7 +78,6 @@ impl Resource {
     }
 }
 
-/// Операции изменения данных, разрешённые контрактом API.
 #[derive(Debug, Clone, Deserialize)]
 pub enum Mutation {
     #[serde(rename = "create_patient")]
