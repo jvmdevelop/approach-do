@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "app",
+  "productName": "MyDoc",
   "version": "0.1.0",
-  "identifier": "com.dieno.app",
+  "identifier": "kz.mydoc.app",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -12,9 +12,11 @@
   "app": {
     "windows": [
       {
-        "title": "app",
-        "width": 800,
-        "height": 600
+        "title": "MyDoc",
+        "width": 420,
+        "height": 860,
+        "minWidth": 360,
+        "minHeight": 640
       }
     ],
     "security": {
