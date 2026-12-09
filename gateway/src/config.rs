@@ -1,0 +1,101 @@
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+
+use serde::Serialize;
+
+use crate::mydoc::{ApiError, DEFAULT_BASE_URL, MyDocClient};
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Clinic {
+    pub id: String,
+    pub name: String,
+}
+
+pub struct Clinics {
+    list: Vec<Clinic>,
+    clients: BTreeMap<String, Arc<MyDocClient>>,
+}
+
+impl Clinics {
+    pub fn from_entries(base_url: &str, entries: Vec<(String, String)>) -> Result<Self, ApiError> {
+        let mut list = Vec::new();
+        let mut clients = BTreeMap::new();
+        for (index, (name, token)) in entries.into_iter().enumerate() {
+            let id = format!("clinic-{}", index + 1);
+            clients.insert(id.clone(), Arc::new(MyDocClient::new(base_url, &token)?));
+            list.push(Clinic { id, name });
+        }
+        Ok(Self { list, clients })
+    }
+
+    pub fn from_clients(entries: Vec<(Clinic, MyDocClient)>) -> Self {
+        let list = entries.iter().map(|(clinic, _)| clinic.clone()).collect();
+        let clients = entries.into_iter().map(|(clinic, client)| (clinic.id, Arc::new(client))).collect();
+        Self { list, clients }
+    }
+
+    pub fn list(&self) -> &[Clinic] {
+        &self.list
+    }
+
+    pub fn client(&self, id: &str) -> Option<Arc<MyDocClient>> {
+        self.clients.get(id).cloned()
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Clinic> {
+        self.list.iter().find(|clinic| clinic.id == id)
+    }
+}
+
+pub struct Config {
+    pub bind: String,
+    pub database: PathBuf,
+    pub base_url: String,
+    pub entries: Vec<(String, String)>,
+    pub cors_origins: Vec<String>,
+    pub source_id: Option<u64>,
+}
+
+impl Config {
+    pub fn from_env() -> Self {
+        let _ = dotenvy::dotenv();
+        let var = |key: &str| std::env::var(key).ok().filter(|value| !value.trim().is_empty());
+        let mut entries = var("MY_DOC_CLINICS").map(|value| parse_clinics(&value)).unwrap_or_default();
+        if entries.is_empty() {
+            if let Some(token) = var("MY_DOC_API_TOKEN") {
+                entries.push(("MyDoc".to_owned(), token.trim().to_owned()));
+            }
+        }
+        Self {
+            bind: var("GATEWAY_BIND").unwrap_or_else(|| "0.0.0.0:8787".to_owned()),
+            database: var("GATEWAY_DB").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("gateway.db")),
+            base_url: var("MY_DOC_BASE_URL").unwrap_or_else(|| DEFAULT_BASE_URL.to_owned()),
+            entries,
+            cors_origins: var("GATEWAY_CORS_ORIGINS").map(|value| value.split(',').map(|item| item.trim().to_owned()).collect()).unwrap_or_default(),
+            source_id: var("MY_DOC_SOURCE_ID").and_then(|value| value.parse().ok()),
+        }
+    }
+}
+
+pub fn parse_clinics(value: &str) -> Vec<(String, String)> {
+    value
+        .split(';')
+        .filter_map(|entry| {
+            let (name, token) = entry.split_once('=')?;
+            let (name, token) = (name.trim(), token.trim());
+            (!name.is_empty() && !token.is_empty()).then(|| (name.to_owned(), token.to_owned()))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_named_tokens_and_keeps_equals_inside_token() {
+        assert_eq!(
+            parse_clinics(" Клиника А = abc== ; ;Клиника Б=xyz; broken"),
+            vec![("Клиника А".to_owned(), "abc==".to_owned()), ("Клиника Б".to_owned(), "xyz".to_owned())]
+        );
+    }
+}
