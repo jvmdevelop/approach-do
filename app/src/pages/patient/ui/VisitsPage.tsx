@@ -1,0 +1,141 @@
+import { useState } from "react";
+import { Alert, Avatar, Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, IconButton, Menu, MenuItem, Snackbar, Stack, Typography } from "@mui/material";
+import AddRoundedIcon from "@mui/icons-material/AddRounded";
+import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
+import EventBusyOutlinedIcon from "@mui/icons-material/EventBusyOutlined";
+import MoreHorizRoundedIcon from "@mui/icons-material/MoreHorizRounded";
+import { useTranslation } from "react-i18next";
+import { myDoc } from "../../../shared/api/mydoc";
+import type { JournalRecord } from "../../../shared/api/types";
+import { absoluteTime, firstName, formatDate, formatMoney, formatTime, initials, relativeDay, shortName } from "../../../shared/lib/format";
+import { invalidate, useResource } from "../../../shared/lib/useResource";
+import { ErrorState, LoadingList, SectionTitle, errorText } from "../../../shared/ui/states";
+import { useActiveSession } from "../../../entities/session/model/session";
+import { useServiceNames, useStaffNames } from "../../../entities/clinic/model/directory";
+import { VisitCard, VisitStatus, visitTotal } from "../../../entities/visit/ui/VisitCard";
+
+export function VisitsPage({ onBook }: { onBook: () => void }) {
+  const { t, i18n } = useTranslation();
+  const { session } = useActiveSession();
+  const clinic = session.clinic.id;
+  const journal = useResource(`${clinic}:journal:patient:${session.personId}`, () => myDoc.journal(clinic, { patient_id: session.personId }));
+  const services = useServiceNames(clinic, session.branchId);
+  const staff = useStaffNames(clinic);
+  const [toCancel, setToCancel] = useState<JournalRecord | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const title = (r: JournalRecord) => r.details.map((d) => services.get(d.service_id)).filter(Boolean).join(", ") || t("common.doctor");
+  const doctor = (r: JournalRecord) => staff.get(r.master_id) ?? "";
+  const cancelAction = (r: JournalRecord) => [{ label: t("visits.cancelVisit"), icon: <EventBusyOutlinedIcon fontSize="small" />, danger: true, onClick: () => setToCancel(r) }];
+
+  async function confirmCancel() {
+    if (!toCancel) return;
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      await myDoc.cancelAppointment(clinic, toCancel.id, "Отменено пациентом в приложении MyDoc");
+      invalidate(`${clinic}:journal`);
+      setToCancel(null);
+      setNotice(t("visits.cancelled"));
+      journal.reload();
+    } catch (error) {
+      setCancelError(errorText(error));
+    } finally {
+      setCancelling(false);
+    }
+  }
+
+  const header = <Box sx={{ pt: 1, pb: .5 }}>
+    <Typography variant="body2" color="text.secondary">{formatDate(Date.now() / 1000, i18n.language)}</Typography>
+    <Typography variant="h5" component="h1" sx={{ mt: .25 }}>{t("visits.hello", { name: firstName(session.name) })}</Typography>
+  </Box>;
+
+  if (journal.error && !journal.data) return <>{header}<ErrorState error={journal.error} onRetry={journal.reload} /></>;
+  if (!journal.data) return <>{header}<Box sx={{ mt: 2 }}><LoadingList rows={3} height={84} /></Box></>;
+
+  const now = Date.now() / 1000;
+  const upcoming = journal.data.filter((r) => r.rec_status === 1 && absoluteTime(r.day, r.timeto) >= now).sort((a, b) => a.timefrom - b.timefrom);
+  const past = journal.data.filter((r) => !upcoming.includes(r)).sort((a, b) => b.timefrom - a.timefrom);
+  const [next, ...later] = upcoming;
+
+  return <>
+    {header}
+
+    {next
+      ? <NextVisit record={next} title={title(next)} doctor={doctor(next)} onCancel={() => setToCancel(next)} />
+      : null}
+
+    <ButtonBase onClick={onBook} sx={{ mt: 2, width: "100%", borderRadius: 4, p: 1.75, gap: 1.5, justifyContent: "flex-start", textAlign: "left", bgcolor: "background.paper", border: 1, borderColor: "divider", borderStyle: next ? "solid" : "dashed" }}>
+      <Box sx={{ width: 44, height: 44, borderRadius: 3, bgcolor: "primary.main", color: "#fff", display: "grid", placeItems: "center", flex: "none" }}><AddRoundedIcon /></Box>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography sx={{ fontWeight: 600 }}>{t("visits.bookCta")}</Typography>
+        <Typography variant="body2" color="text.secondary">{next ? t("visits.bookCtaHint") : t("visits.none")}</Typography>
+      </Box>
+      <ChevronRightRoundedIcon color="action" />
+    </ButtonBase>
+
+    {later.length > 0 && <>
+      <SectionTitle>{t("visits.later")}</SectionTitle>
+      <Stack spacing={1.25}>{later.map((r) => <VisitCard key={r.id} record={r} title={title(r)}
+        meta={`${formatTime(absoluteTime(r.day, r.timefrom), i18n.language)} · ${shortName(doctor(r))}`} actions={cancelAction(r)} />)}</Stack>
+    </>}
+
+    {past.length > 0 && <>
+      <SectionTitle>{t("visits.past")}</SectionTitle>
+      <Stack spacing={1.25}>{past.map((r) => <VisitCard key={r.id} record={r} title={title(r)}
+        meta={`${formatTime(absoluteTime(r.day, r.timefrom), i18n.language)} · ${shortName(doctor(r))}`} />)}</Stack>
+    </>}
+
+    <Dialog open={Boolean(toCancel)} onClose={() => !cancelling && setToCancel(null)} fullWidth maxWidth="xs">
+      <DialogTitle sx={{ fontWeight: 700 }}>{t("visits.cancelTitle")}</DialogTitle>
+      <DialogContent>
+        {toCancel && <Typography sx={{ fontWeight: 600, mb: 1 }}>{title(toCancel)} · {formatDate(toCancel.day, i18n.language, false)}, {formatTime(absoluteTime(toCancel.day, toCancel.timefrom), i18n.language)}</Typography>}
+        <DialogContentText>{t("visits.cancelText")}</DialogContentText>
+        {cancelError && <Alert severity="error" sx={{ mt: 2 }}>{cancelError}</Alert>}
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2.5, gap: 1 }}>
+        <Button onClick={() => setToCancel(null)} disabled={cancelling} color="inherit">{t("common.back")}</Button>
+        <Button color="error" variant="contained" onClick={confirmCancel} loading={cancelling}>{t("visits.cancelConfirm")}</Button>
+      </DialogActions>
+    </Dialog>
+    <Snackbar open={Boolean(notice)} autoHideDuration={3000} onClose={() => setNotice(null)} message={notice} anchorOrigin={{ vertical: "bottom", horizontal: "center" }} sx={{ bottom: { xs: 96 } }} />
+  </>;
+}
+
+function NextVisit({ record, title, doctor, onCancel }: { record: JournalRecord; title: string; doctor: string; onCancel: () => void }) {
+  const { t, i18n } = useTranslation();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const from = absoluteTime(record.day, record.timefrom);
+  const total = visitTotal(record);
+
+  return <Box sx={{
+    mt: 2, p: 2.25, borderRadius: 5, color: "#fff", position: "relative", overflow: "hidden",
+    background: "linear-gradient(135deg, #0b72d9 0%, #0a5fc0 60%, #0850a6 100%)", boxShadow: "0 12px 28px -12px rgba(11,114,217,.55)",
+  }}>
+    <Box aria-hidden sx={{ position: "absolute", right: -40, top: -40, width: 160, height: 160, borderRadius: "50%", bgcolor: "rgba(255,255,255,.07)" }} />
+    <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", position: "relative" }}>
+      <Typography sx={{ fontSize: 13, fontWeight: 600, opacity: .85 }}>{t("visits.next")}</Typography>
+      <Stack direction="row" spacing={.5} sx={{ alignItems: "center" }}>
+        <VisitStatus record={record} inverse />
+        <IconButton size="small" onClick={(event) => setAnchor(event.currentTarget)} sx={{ color: "#fff", mr: -1 }} aria-label="…"><MoreHorizRoundedIcon /></IconButton>
+      </Stack>
+    </Stack>
+    <Typography sx={{ mt: 1, fontSize: 26, fontWeight: 700, letterSpacing: "-.03em", lineHeight: 1.15, position: "relative", "&::first-letter": { textTransform: "uppercase" } }}>
+      {relativeDay(record.day, i18n.language)}, {formatTime(from, i18n.language)}
+    </Typography>
+    <Typography sx={{ fontSize: 14, opacity: .85, mt: .25 }}>{formatDate(record.day, i18n.language)}</Typography>
+    <Box sx={{ mt: 2, p: 1.5, borderRadius: 3.5, bgcolor: "rgba(255,255,255,.12)", display: "flex", gap: 1.5, alignItems: "center", position: "relative" }}>
+      <Avatar sx={{ width: 40, height: 40, bgcolor: "#fff", color: "primary.main", fontSize: 14, fontWeight: 700 }}>{initials(doctor || title)}</Avatar>
+      <Box sx={{ minWidth: 0, flex: 1 }}>
+        <Typography sx={{ fontWeight: 600, lineHeight: 1.3 }}>{title}</Typography>
+        <Typography noWrap sx={{ fontSize: 13, opacity: .85 }}>{doctor}</Typography>
+      </Box>
+      {total > 0 && <Typography sx={{ fontWeight: 700, whiteSpace: "nowrap" }}>{formatMoney(total, i18n.language)}</Typography>}
+    </Box>
+    <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }}>
+      <MenuItem onClick={() => { setAnchor(null); onCancel(); }} sx={{ color: "error.main", gap: 1 }}><EventBusyOutlinedIcon fontSize="small" />{t("visits.cancelVisit")}</MenuItem>
+    </Menu>
+  </Box>;
+}

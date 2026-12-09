@@ -1,0 +1,44 @@
+import { Box, Button, CircularProgress, Skeleton, Stack, Typography } from "@mui/material";
+import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
+import InboxOutlinedIcon from "@mui/icons-material/InboxOutlined";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { ApiFailure } from "../api/types";
+
+export function errorText(error: unknown) {
+  if (error instanceof ApiFailure) return error.details && error.details !== error.message ? `${error.message} ${error.details}` : error.message;
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function LoadingList({ rows = 3, height = 76 }: { rows?: number; height?: number }) {
+  return <Stack spacing={1.5}>{Array.from({ length: rows }, (_, i) => <Skeleton key={i} variant="rounded" height={height} sx={{ borderRadius: 3 }} />)}</Stack>;
+}
+
+export function Spinner() {
+  return <Box sx={{ display: "grid", placeItems: "center", py: 6 }}><CircularProgress size={28} /></Box>;
+}
+
+export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  const { t } = useTranslation();
+  return <Stack spacing={1.5} sx={{ alignItems: "center", py: 5, px: 2, textAlign: "center" }}>
+    <ErrorOutlineRoundedIcon color="error" />
+    <Typography sx={{ fontWeight: 600 }}>{t("common.loadError")}</Typography>
+    <Typography variant="body2" color="text.secondary">{errorText(error)}</Typography>
+    {onRetry && <Button onClick={onRetry} variant="outlined" size="small">{t("common.retry")}</Button>}
+  </Stack>;
+}
+
+export function EmptyState({ text, action }: { text: string; action?: ReactNode }) {
+  return <Stack spacing={1.5} sx={{ alignItems: "center", py: 6, px: 2, textAlign: "center", color: "text.secondary" }}>
+    <InboxOutlinedIcon sx={{ fontSize: 36, opacity: .6 }} />
+    <Typography variant="body2">{text}</Typography>
+    {action}
+  </Stack>;
+}
+
+export function SectionTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
+  return <Stack direction="row" sx={{ alignItems: "baseline", justifyContent: "space-between", mt: 3, mb: 1.25 }}>
+    <Typography component="h2" sx={{ fontSize: 15, fontWeight: 700, letterSpacing: "-.01em" }}>{children}</Typography>
+    {aside}
+  </Stack>;
+}
