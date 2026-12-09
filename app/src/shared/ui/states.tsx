@@ -4,10 +4,14 @@ import InboxOutlinedIcon from "@mui/icons-material/InboxOutlined";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiFailure } from "../api/types";
+import i18n from "../i18n/config";
 
 export function errorText(error: unknown) {
-  if (error instanceof ApiFailure) return error.details && error.details !== error.message ? `${error.message} ${error.details}` : error.message;
-  return error instanceof Error ? error.message : String(error);
+  if (error instanceof ApiFailure) {
+    const message = i18n.t(`errors.${error.code}`, { defaultValue: i18n.t("errors.generic") });
+    return error.details ? `${message}: ${error.details}` : message;
+  }
+  return i18n.t("errors.generic");
 }
 
 export function LoadingList({ rows = 3, height = 76 }: { rows?: number; height?: number }) {

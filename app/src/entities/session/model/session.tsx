@@ -1,20 +1,16 @@
-import { createContext, useCallback, useContext, useMemo, useState, type PropsWithChildren } from "react";
-import type { Clinic } from "../../../shared/api/types";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type PropsWithChildren } from "react";
+import type { AuthResult, SessionUser } from "../../../shared/api/types";
+import { api } from "../../../shared/api/gateway";
+import { setAuthToken, setUnauthorizedHandler } from "../../../shared/api/transport";
 import { clearCache } from "../../../shared/lib/useResource";
 
-export type Role = "patient" | "doctor";
+export type Role = SessionUser["role"];
 
-export type Session = {
-  role: Role;
-  clinic: Clinic;
-  personId: number;
-  name: string;
-  branchId: number | null;
-};
+export type Session = SessionUser & { token: string };
 
 type SessionContextValue = {
   session: Session | null;
-  signIn: (session: Session, remember: boolean) => void;
+  signIn: (result: AuthResult, remember: boolean) => void;
   signOut: () => void;
   setBranch: (branchId: number) => void;
 };
@@ -24,14 +20,18 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 
 function isSession(value: unknown): value is Session {
   const v = value as Session;
-  return Boolean(v) && (v.role === "patient" || v.role === "doctor") && typeof v.personId === "number" && typeof v.clinic?.id === "string";
+  return Boolean(v) && (v.role === "patient" || v.role === "doctor") && typeof v.personId === "number" && typeof v.clinic?.id === "string" && typeof v.token === "string";
 }
 
 function restore(): Session | null {
   for (const storage of [localStorage, sessionStorage]) {
     try {
       const value = JSON.parse(storage.getItem(STORAGE_KEY) ?? "null");
-      if (isSession(value)) return value;
+      if (isSession(value)) {
+        setAuthToken(value.token);
+        return value;
+      }
+      storage.removeItem(STORAGE_KEY);
     } catch {
       storage.removeItem(STORAGE_KEY);
     }
@@ -48,17 +48,24 @@ function persist(session: Session | null, remember = localStorage.getItem(STORAG
 export function SessionProvider({ children }: PropsWithChildren) {
   const [session, setSession] = useState<Session | null>(restore);
 
-  const signIn = useCallback((next: Session, remember: boolean) => {
+  const reset = useCallback(() => {
     clearCache();
+    setAuthToken(null);
+    persist(null);
+    setSession(null);
+  }, []);
+
+  const signIn = useCallback((result: AuthResult, remember: boolean) => {
+    clearCache();
+    const next: Session = { ...result.user, token: result.token };
+    setAuthToken(next.token);
     persist(next, remember);
     setSession(next);
   }, []);
 
   const signOut = useCallback(() => {
-    clearCache();
-    persist(null);
-    setSession(null);
-  }, []);
+    void api.logout().catch(() => undefined).finally(reset);
+  }, [reset]);
 
   const setBranch = useCallback((branchId: number) => {
     setSession((current) => {
@@ -68,6 +75,11 @@ export function SessionProvider({ children }: PropsWithChildren) {
       return next;
     });
   }, []);
+
+  useEffect(() => {
+    setUnauthorizedHandler(reset);
+    return () => setUnauthorizedHandler(null);
+  }, [reset]);
 
   const value = useMemo(() => ({ session, signIn, signOut, setBranch }), [session, signIn, signOut, setBranch]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

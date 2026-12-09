@@ -53,7 +53,7 @@ export function AppShell<K extends string>({ tabs, active, onChange, children }:
           {branch && <Chip size="small" icon={<PlaceOutlinedIcon />} label={branch.short_name || branch.name} onClick={branchList.length > 1 ? (event) => setBranchAnchor(event.currentTarget) : undefined}
             sx={{ mt: .25, height: 22, maxWidth: "100%", bgcolor: "transparent", px: 0, "& .MuiChip-label": { px: .5, fontSize: 12, color: "text.secondary" }, "& .MuiChip-icon": { ml: 0, fontSize: 14 } }} />}
         </Box>
-        {isDemoMode && <Chip size="small" color="warning" label={t("common.demoBadge")} sx={{ height: 22, fontSize: 11.5, bgcolor: (theme) => alpha(theme.palette.warning.main, .14), color: "warning.main" }} />}
+        {isDemoMode() && <Chip size="small" color="warning" label={t("common.demoBadge")} sx={{ height: 22, fontSize: 11.5, bgcolor: (theme) => alpha(theme.palette.warning.main, .14), color: "warning.main" }} />}
         <IconButton onClick={(event) => setProfileAnchor(event.currentTarget)} aria-label={session.name} sx={{ p: .25 }}>
           <Avatar sx={{ width: 34, height: 34, fontSize: 14, fontWeight: 700, bgcolor: "primary.main" }}>{initials(session.name)}</Avatar>
         </IconButton>

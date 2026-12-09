@@ -2,7 +2,7 @@ import { Alert, Avatar, Box, Button, Card, IconButton, Stack, Tooltip, Typograph
 import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
 import NoteAddOutlinedIcon from "@mui/icons-material/NoteAddOutlined";
 import { useTranslation } from "react-i18next";
-import { myDoc } from "../../../shared/api/mydoc";
+import { api } from "../../../shared/api/gateway";
 import { absoluteTime, formatIsoDate, formatTime, initials, maskIin, shortName } from "../../../shared/lib/format";
 import { useResource } from "../../../shared/lib/useResource";
 import { EmptyState, ErrorState, LoadingList, SectionTitle, Spinner } from "../../../shared/ui/states";
@@ -16,8 +16,8 @@ export function PatientCardPage({ patientId, onBack }: { patientId: number; onBa
   const { session } = useActiveSession();
   const clinic = session.clinic.id;
   const patient = usePatient(clinic, patientId);
-  const journal = useResource(`${clinic}:journal:patient:${patientId}`, () => myDoc.journal(clinic, { patient_id: patientId }));
-  const seeings = useResource(`${clinic}:seeings:patient:${patientId}`, () => myDoc.seeings(clinic, { patient_id: patientId }));
+  const journal = useResource(`${clinic}:journal:patient:${patientId}`, () => api.patientVisits(patientId));
+  const seeings = useResource(`${clinic}:seeings:patient:${patientId}`, () => api.patientSeeings(patientId));
   const staff = useStaffNames(clinic);
   const services = useServiceNames(clinic, patient.data?.branch_id ?? session.branchId);
 

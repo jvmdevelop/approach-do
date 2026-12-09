@@ -1,25 +1,29 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Alert, Avatar, Box, Button, Card, CardActionArea, Chip, IconButton, Rating, Stack, Step, StepLabel, Stepper, Typography } from "@mui/material";
 import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import { useTranslation } from "react-i18next";
-import { myDoc } from "../../../shared/api/mydoc";
-import type { BookingService, BookingStaff, CreatedAppointment, Slot } from "../../../shared/api/types";
+import { api } from "../../../shared/api/gateway";
+import type { AppointmentRequest, BookingService, BookingStaff, ClinicId, CreatedAppointment, Slot } from "../../../shared/api/types";
 import { formatIsoDate, formatMoney, initials } from "../../../shared/lib/format";
 import { invalidate, useResource } from "../../../shared/lib/useResource";
 import { EmptyState, ErrorState, LoadingList, SectionTitle, errorText } from "../../../shared/ui/states";
-import { useActiveSession } from "../../../entities/session/model/session";
 
 type Step = 0 | 1 | 2 | 3;
 
-const SOURCE_HINT = /прилож|mobile|app|mydoc|онлайн|online/i;
+type BookingWizardProps = {
+  clinic: ClinicId;
+  branchId: number | null;
+  book: (request: AppointmentRequest) => Promise<CreatedAppointment>;
+  onDone: () => void;
+  confirmExtra?: ReactNode;
+  submitDisabled?: boolean;
+  renderSuccess?: (created: CreatedAppointment) => ReactNode;
+};
 
-export function BookingWizard({ onDone }: { onDone: () => void }) {
+export function BookingWizard({ clinic, branchId, book, onDone, confirmExtra, submitDisabled = false, renderSuccess }: BookingWizardProps) {
   const { t, i18n } = useTranslation();
-  const { session } = useActiveSession();
-  const clinic = session.clinic.id;
-  const branchId = session.branchId;
   const [step, setStep] = useState<Step>(0);
   const [service, setService] = useState<BookingService | null>(null);
   const [staff, setStaff] = useState<BookingStaff | null>(null);
@@ -29,10 +33,10 @@ export function BookingWizard({ onDone }: { onDone: () => void }) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedAppointment | null>(null);
 
-  const services = useResource(branchId ? `${clinic}:booking:services:${branchId}` : null, () => myDoc.bookingServices(clinic, branchId!));
-  const doctors = useResource(branchId && service ? `${clinic}:booking:staff:${branchId}:${service.id}` : null, () => myDoc.bookingStaff(clinic, branchId!, [service!.id]));
+  const services = useResource(branchId ? `${clinic}:booking:services:${branchId}` : null, () => api.bookingServices(clinic, branchId!));
+  const doctors = useResource(branchId && service ? `${clinic}:booking:staff:${branchId}:${service.id}` : null, () => api.bookingStaff(clinic, branchId!, [service!.id]));
   const availability = useResource(branchId && service && staff ? `${clinic}:booking:slots:${branchId}:${service.id}:${staff.id}:${date ?? "first"}` : null,
-    () => myDoc.availability(clinic, branchId!, [service!.id], staff!.id, date ?? undefined));
+    () => api.availability(clinic, branchId!, [service!.id], staff!.id, date ?? undefined));
 
   const grouped = useMemo(() => {
     const data = services.data;
@@ -58,15 +62,9 @@ export function BookingWizard({ onDone }: { onDone: () => void }) {
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const [countries, sources] = await Promise.all([
-        myDoc.countries(clinic, "KZ"),
-        myDoc.patientSources(clinic),
-      ]);
-      const source = sources.find((item) => SOURCE_HINT.test(item.name)) ?? sources[0];
-      if (!countries[0] || !source) throw new Error("MyDoc: country / patient source not configured");
-      const result = await myDoc.createAppointment(clinic, {
+      const result = await book({
         branch_id: branchId, master_id: staff.id, service_ids: String(service.id), day: availability.data.date,
-        time_from: slot.from_time.padStart(5, "0"), country_id: countries[0].id, source: source.id, cl_id: session.personId,
+        time_from: slot.from_time.padStart(5, "0"),
       });
       invalidate(`${clinic}:journal`);
       invalidate(`${clinic}:booking`);
@@ -79,6 +77,8 @@ export function BookingWizard({ onDone }: { onDone: () => void }) {
       setSubmitting(false);
     }
   }
+
+  if (created && renderSuccess) return <>{renderSuccess(created)}</>;
 
   if (created && service && staff) {
     return <Stack spacing={2} sx={{ alignItems: "center", textAlign: "center", pt: 6 }}>
@@ -178,8 +178,9 @@ export function BookingWizard({ onDone }: { onDone: () => void }) {
           <Row label={t("booking.price")} value={formatMoney(staff.cost ?? service.cost, i18n.language)} />
         </Stack>
       </Card>
-      {submitError && <Alert severity="error" sx={{ mt: 2, borderRadius: 2 }}>{submitError}</Alert>}
-      <Button fullWidth variant="contained" size="large" disableElevation onClick={submit} loading={submitting} sx={{ mt: 2.5, py: 1.35 }}>{t("booking.confirm")}</Button>
+      {confirmExtra}
+      {submitError && <Alert severity="error" sx={{ mt: 2 }}>{submitError}</Alert>}
+      <Button fullWidth variant="contained" size="large" onClick={submit} loading={submitting} disabled={submitDisabled} sx={{ mt: 2.5 }}>{t("booking.confirm")}</Button>
     </>}
   </>;
 }

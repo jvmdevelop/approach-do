@@ -1,6 +1,6 @@
 import { Stack, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
-import { myDoc } from "../../../shared/api/mydoc";
+import { api } from "../../../shared/api/gateway";
 import { useResource } from "../../../shared/lib/useResource";
 import { EmptyState, ErrorState, LoadingList, SectionTitle } from "../../../shared/ui/states";
 import { useActiveSession } from "../../../entities/session/model/session";
@@ -11,7 +11,7 @@ export function SeeingsPage() {
   const { t } = useTranslation();
   const { session } = useActiveSession();
   const clinic = session.clinic.id;
-  const seeings = useResource(`${clinic}:seeings:patient:${session.personId}`, () => myDoc.seeings(clinic, { patient_id: session.personId }));
+  const seeings = useResource(`${clinic}:seeings:patient:${session.personId}`, api.seeings);
   const staff = useStaffNames(clinic);
 
   return <>

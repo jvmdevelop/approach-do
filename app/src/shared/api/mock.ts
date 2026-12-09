@@ -1,5 +1,5 @@
 import type {
-  Availability, BookingServices, BookingStaff, Branch, Clinic, Envelope, JournalRecord, Patient,
+  Availability, BookingServices, BookingStaff, Branch, Clinic, JournalRecord, Patient,
   Payment, PaymentCheck, Seeing, Service, User, WorkTime,
 } from "./types";
 
@@ -96,16 +96,20 @@ const data: ClinicData[] = [
 
 let nextId = 9000;
 
-function ok<T>(Data: T): Envelope<T> {
-  return { IsSuccess: true, Error: null, Data, Pagination: null };
-}
+type Raw = { status: number; body: unknown };
 
-function fail(Error: string): Envelope<never> {
-  return { IsSuccess: false, Error, Data: null, Pagination: null };
-}
+const ok = (body: unknown): Raw => ({ status: 200, body });
+const fail = (status: number, error: string, details: string | null = null): Raw => ({ status, body: { error, details } });
 
 function digits(value: string | null | undefined) {
   return (value ?? "").replace(/\D/g, "");
+}
+
+function normalizePhone(value: string) {
+  const d = digits(value);
+  if (d.length === 10) return `7${d}`;
+  if (d.length === 11 && d.startsWith("8")) return `7${d.slice(1)}`;
+  return d;
 }
 
 function workingSlots(clinic: ClinicData, staffId: number, day: number, duration: number) {
@@ -121,55 +125,30 @@ function workingSlots(clinic: ClinicData, staffId: number, day: number, duration
   return slots;
 }
 
-function handleList(clinic: ClinicData, resource: string, q: Record<string, string>): Envelope<unknown> {
-  const num = (key: string) => (q[key] === undefined ? undefined : Number(q[key]));
-  switch (resource) {
-    case "branches": return ok(clinic.branches);
-    case "patients": {
-      const phone = digits(q.phone);
-      return ok(clinic.patients.filter((p) => (!q.id || p.id === num("id")) && (!phone || digits(p.phone).endsWith(phone.slice(-10))) && (!q.iin || p.iin === q.iin)));
-    }
-    case "users": return ok(clinic.users.filter((u) => !q.username || u.username === q.username));
-    case "services": return ok(clinic.services);
-    case "patientsources": return ok([{ id: 1, name: "Мобильное приложение" }]);
-    case "countries": return ok([{ id: 1, flag: "🇰🇿", name: "Казахстан", prefix: "7", code: "KZ", mask: "999 999 9999" }]);
-    case "bookingservices": {
-      const services = clinic.services.map((s) => ({ ...s, cost: Number(s.cost), minCost: Number(s.cost), maxCost: Number(s.cost), slots_count: 24, first_date: isoDay(today) }));
-      return ok<BookingServices>({ categories: clinic.categories, services });
-    }
-    case "bookingstaff": {
-      const ids = (q.service_ids ?? "").split(",").filter(Boolean).map(Number);
-      const service = clinic.services.find((s) => s.id === ids[0]);
-      return ok(clinic.staff.filter((s) => ids.every((id) => s.services.includes(id))).map(({ services: _services, branch_id: _branch, ...s }) => ({ ...s, duration: service?.duration ?? null, cost: service ? Number(service.cost) : null })));
-    }
-    case "bookingavailability": {
-      const staffId = num("staff_id") ?? 0;
-      const ids = (q.service_ids ?? "").split(",").filter(Boolean).map(Number);
-      const duration = clinic.services.filter((s) => ids.includes(s.id)).reduce((sum, s) => sum + s.duration, 0) || 1800;
-      const dates = Array.from({ length: 14 }, (_, i) => today + DAY * i).filter((d) => new Date((d + ALMATY_OFFSET) * 1000).getUTCDay() !== 0 && workingSlots(clinic, staffId, d, duration).length > 0);
-      const day = q.datetime ? parseDay(q.datetime) : dates[0];
-      if (q.datetime && !/^\d{4}-\d{2}-\d{2}$/.test(q.datetime)) return fail("Неверный формат datetime. Ожидается YYYY-MM-DD.");
-      return ok<Availability>({ date: day ? isoDay(day) : null, date_ts: day ?? null, master_id: staffId, service_ids: ids, min_duration: duration, slots: day && dates.includes(day) ? workingSlots(clinic, staffId, day, duration) : [], available_dates: dates.map(isoDay) });
-    }
-    case "journal": {
-      const day = q.day ? parseDay(q.day) : undefined;
-      return ok(clinic.journal.filter((r) => (!q.patient_id || r.patient_id === num("patient_id")) && (!q.master_id || r.master_id === num("master_id")) && (day === undefined || r.day === day) && (q.rec_status === undefined || r.rec_status === num("rec_status"))).sort((a, b) => a.timefrom - b.timefrom));
-    }
-    case "patient-seeing": return ok(clinic.seeings.filter((s) => (!q.patient_id || s.patient_id === num("patient_id")) && (!q.user_id || s.user_id === num("user_id"))));
-    case "journalpayments": return ok(clinic.payments.filter((p) => !q.client_id || p.client_id === num("client_id")));
-    case "paymentchecks": return ok(clinic.checks.filter((c) => !q.patient_id || c.patient_id === num("patient_id")));
-    case "worktime": {
-      const day = num("day") ?? today;
-      return ok<WorkTime[]>([{ id: 1, branch_id: clinic.branches[0].id, day, time_from: day + 9 * 3600, time_to: day + 18 * 3600, user_id: num("user_id") ?? 0, doc_id: num("user_id") ?? 0 }]);
-    }
-    default: return ok([]);
-  }
+type DemoUser = { clinic: ClinicData; role: "patient" | "doctor"; personId: number; name: string; branchId: number | null };
+
+const registered = new Map<string, DemoUser>();
+
+function sessionFor(user: DemoUser) {
+  const token = `demo.${user.clinic.clinic.id}.${user.role}.${user.personId}`;
+  return { token, user: { role: user.role, clinic: user.clinic.clinic, personId: user.personId, name: user.name, branchId: user.branchId } };
 }
 
-function createAppointment(clinic: ClinicData, body: Record<string, unknown>): Envelope<unknown> {
-  const patient = clinic.patients.find((p) => p.id === Number(body.cl_id));
-  if (!patient) return fail("Пациент не найден.");
-  if (patient.online_access !== 1) return fail("У пациента нет доступа к онлайн-записи.");
+function fromToken(token: string | null): DemoUser | null {
+  const match = token?.match(/^demo\.(clinic-\d+)\.(patient|doctor)\.(\d+)$/);
+  if (!match) return null;
+  const clinic = data.find((d) => d.clinic.id === match[1]);
+  if (!clinic) return null;
+  const personId = Number(match[3]);
+  if (match[2] === "doctor") {
+    const user = clinic.users.find((u) => u.id === personId);
+    return user ? { clinic, role: "doctor", personId, name: user.fullname, branchId: null } : null;
+  }
+  const patient = clinic.patients.find((p) => p.id === personId);
+  return patient ? { clinic, role: "patient", personId, name: patient.fio, branchId: patient.branch_id } : null;
+}
+
+function booking(clinic: ClinicData, body: Record<string, unknown>, patientId: number): Raw {
   const masterId = Number(body.master_id);
   const ids = String(body.service_ids).split(",").map(Number);
   const services = clinic.services.filter((s) => ids.includes(s.id));
@@ -177,32 +156,134 @@ function createAppointment(clinic: ClinicData, body: Record<string, unknown>): E
   const day = parseDay(String(body.day));
   const [h, m] = String(body.time_from).split(":").map(Number);
   const from = h * 3600 + m * 60;
-  if (!workingSlots(clinic, masterId, day, duration).some((s) => s.from === from)) return fail("Выбранное время уже занято.");
+  if (!workingSlots(clinic, masterId, day, duration).some((s) => s.from === from)) return fail(422, "upstream_rejected", "Выбранное время уже занято.");
   const record: JournalRecord = {
-    id: nextId++, patient_id: patient.id, day, timefrom: day + from, timeto: day + from + duration, comment: "Api", master_id: masterId, status: 1, rec_status: 1,
+    id: nextId++, patient_id: patientId, day, timefrom: day + from, timeto: day + from + duration, comment: "Api", master_id: masterId, status: 1, rec_status: 1,
     branch_id: Number(body.branch_id), details: services.map((s, i) => ({ detail_id: i + 1, service_id: s.id, cost: Number(s.cost), serv_cost: Number(s.cost), duration: s.duration, detail_status: 1 })),
   };
   clinic.journal.push(record);
-  return ok({ id: record.id, token: "demo", day: isoDay(day), time_from: hm(from), time_to: hm(from + duration), master_id: masterId, patient_id: patient.id, is_new_patient: false, total_cost: services.reduce((sum, s) => sum + Number(s.cost), 0), duration });
+  return ok({ id: record.id, day: isoDay(day), time_from: hm(from), time_to: hm(from + duration), master_id: masterId, patient_id: patientId, is_new_patient: false, total_cost: services.reduce((sum, s) => sum + Number(s.cost), 0), duration });
 }
 
-export async function mockCommand<T>(name: string, args: Record<string, unknown>): Promise<T> {
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  if (name === "my_doc_clinics") return data.map((d) => d.clinic) as T;
-  const clinic = data.find((d) => d.clinic.id === args.clinic);
-  if (!clinic) throw { message: "Выбранная клиника не подключена к приложению.", details: null };
-  switch (name) {
-    case "my_doc_list": return handleList(clinic, String(args.resource), args.query as Record<string, string>) as T;
-    case "my_doc_mutate":
-      if (args.action === "create_appointment") return createAppointment(clinic, args.body as Record<string, unknown>) as T;
-      return fail("Недоступно в демо-режиме.") as T;
-    case "my_doc_cancel_appointment": {
-      const record = clinic.journal.find((r) => r.id === Number(args.id));
-      if (!record) return fail("Запись не найдена.") as T;
-      record.rec_status = 0;
-      const query = args.query as Record<string, string>;
-      return ok({ id: record.id, status: 0, calling_res: null, comment: query.comment ?? null, cancelled_at: new Date().toISOString().slice(0, 19).replace("T", " ") }) as T;
-    }
-    default: throw { message: `Unknown command ${name}`, details: null };
+function publicRoute(clinic: ClinicData, rest: string, q: URLSearchParams): Raw {
+  const num = (key: string) => Number(q.get(key));
+  if (rest === "branches") return ok(clinic.branches);
+  if (rest === "booking/services") {
+    const services = clinic.services.map((s) => ({ ...s, cost: Number(s.cost), minCost: Number(s.cost), maxCost: Number(s.cost), slots_count: 24, first_date: isoDay(today) }));
+    return ok({ categories: clinic.categories, services } satisfies BookingServices);
   }
+  const ids = (q.get("service_ids") ?? "").split(",").filter(Boolean).map(Number);
+  if (rest === "booking/staff") {
+    const service = clinic.services.find((s) => s.id === ids[0]);
+    return ok(clinic.staff.filter((s) => ids.every((id) => s.services.includes(id))).map(({ services: _services, branch_id: _branch, ...s }) => ({ ...s, duration: service?.duration ?? null, cost: service ? Number(service.cost) : null })));
+  }
+  if (rest === "booking/slots") {
+    const staffId = num("staff_id");
+    const duration = clinic.services.filter((s) => ids.includes(s.id)).reduce((sum, s) => sum + s.duration, 0) || 1800;
+    const dates = Array.from({ length: 14 }, (_, i) => today + DAY * i).filter((d) => new Date((d + ALMATY_OFFSET) * 1000).getUTCDay() !== 0 && workingSlots(clinic, staffId, d, duration).length > 0);
+    const date = q.get("date");
+    const day = date ? parseDay(date) : dates[0];
+    return ok({ date: day ? isoDay(day) : null, date_ts: day ?? null, master_id: staffId, service_ids: ids, min_duration: duration, slots: day && dates.includes(day) ? workingSlots(clinic, staffId, day, duration) : [], available_dates: dates.map(isoDay) } satisfies Availability);
+  }
+  return fail(404, "not_found");
+}
+
+function relates(clinic: ClinicData, doctorId: number, patientId: number) {
+  return clinic.journal.some((r) => r.master_id === doctorId && r.patient_id === patientId);
+}
+
+export async function mockRequest(method: string, rawPath: string, body: unknown, token: string | null): Promise<Raw> {
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  const url = new URL(rawPath, "http://demo");
+  const path = url.pathname;
+  const q = url.searchParams;
+  const input = (body ?? {}) as Record<string, unknown>;
+
+  if (path === "/api/clinics") return ok(data.map((d) => d.clinic));
+  const publicMatch = path.match(/^\/api\/public\/([^/]+)\/(.+)$/);
+  if (publicMatch) {
+    const clinic = data.find((d) => d.clinic.id === publicMatch[1]);
+    return clinic ? publicRoute(clinic, publicMatch[2], q) : fail(404, "unknown_clinic");
+  }
+  if (path === "/api/auth/login" && method === "POST") {
+    const clinic = data.find((d) => d.clinic.id === input.clinic);
+    if (!clinic) return fail(404, "unknown_clinic");
+    if (!String(input.password ?? "")) return fail(401, "invalid_credentials");
+    if (input.role === "doctor") {
+      const user = clinic.users.find((u) => u.username === String(input.login).trim().toLowerCase());
+      return user ? ok(sessionFor({ clinic, role: "doctor", personId: user.id, name: user.fullname, branchId: null })) : fail(401, "invalid_credentials");
+    }
+    const phone = normalizePhone(String(input.login));
+    const known = registered.get(`${clinic.clinic.id}:${phone}`);
+    if (known) return ok(sessionFor(known));
+    const patient = clinic.patients.find((p) => normalizePhone(p.phone ?? "") === phone);
+    return patient ? ok(sessionFor({ clinic, role: "patient", personId: patient.id, name: patient.fio, branchId: patient.branch_id })) : fail(401, "invalid_credentials");
+  }
+  if (path === "/api/auth/register" && method === "POST") {
+    const clinic = data.find((d) => d.clinic.id === input.clinic);
+    if (!clinic) return fail(404, "unknown_clinic");
+    const phone = normalizePhone(String(input.phone));
+    if (!/^7\d{10}$/.test(phone)) return fail(400, "invalid_phone");
+    if (!/^\d{12}$/.test(String(input.iin))) return fail(400, "invalid_iin");
+    if (registered.has(`${clinic.clinic.id}:${phone}`) || clinic.patients.some((p) => normalizePhone(p.phone ?? "") === phone)) return fail(409, "account_exists");
+    if (clinic.patients.some((p) => p.iin === input.iin)) return fail(409, "patient_phone_mismatch");
+    const fio = String(input.fio).trim().replace(/\s+/g, " ");
+    const patient: Patient = { id: nextId++, branch_id: Number(input.branch_id), fio, dob: String(input.dob), sex: Number(input.sex), phone: `+${phone}`, iin: String(input.iin), online_access: 1 };
+    clinic.patients.push(patient);
+    const created = booking(clinic, input, patient.id);
+    if (created.status !== 200) {
+      clinic.patients.pop();
+      return created;
+    }
+    const user: DemoUser = { clinic, role: "patient", personId: patient.id, name: fio, branchId: patient.branch_id };
+    registered.set(`${clinic.clinic.id}:${phone}`, user);
+    return ok({ ...sessionFor(user), password: "Demo" + Math.random().toString(36).slice(2, 8), appointment: created.body });
+  }
+
+  const user = fromToken(token);
+  if (!user) return fail(401, "unauthorized");
+  const { clinic } = user;
+  if (path === "/api/auth/logout") return ok({ ok: true });
+  if (path === "/api/auth/me") return ok(sessionFor(user).user);
+  if (path === "/api/dir/services") return ok(clinic.services);
+  if (path === "/api/dir/staff") return ok(clinic.users.map((u) => ({ id: u.id, fullname: u.fullname })));
+
+  if (path.startsWith("/api/me/")) {
+    if (user.role !== "patient") return fail(403, "forbidden");
+    const me = user.personId;
+    if (path === "/api/me/visits") return ok(clinic.journal.filter((r) => r.patient_id === me));
+    if (path === "/api/me/seeings") return ok(clinic.seeings.filter((s) => s.patient_id === me));
+    if (path === "/api/me/payments") return ok(clinic.payments.filter((p) => p.client_id === me));
+    if (path === "/api/me/checks") return ok(clinic.checks.filter((c) => c.patient_id === me));
+    if (path === "/api/me/appointments" && method === "POST") return booking(clinic, input, me);
+    const cancel = path.match(/^\/api\/me\/appointments\/(\d+)$/);
+    if (cancel && method === "DELETE") {
+      const record = clinic.journal.find((r) => r.id === Number(cancel[1]) && r.patient_id === me);
+      if (!record) return fail(404, "not_found");
+      record.rec_status = 0;
+      return ok({ id: record.id, status: 0, calling_res: null, comment: "Отменено пациентом в приложении MyDoc", cancelled_at: new Date().toISOString().slice(0, 19).replace("T", " ") });
+    }
+  }
+
+  if (path.startsWith("/api/doctor/")) {
+    if (user.role !== "doctor") return fail(403, "forbidden");
+    const me = user.personId;
+    if (path === "/api/doctor/schedule") {
+      const day = parseDay(q.get("day") ?? isoDay(today));
+      const records = clinic.journal.filter((r) => r.master_id === me && r.day === day && r.rec_status === 1).sort((a, b) => a.timefrom - b.timefrom);
+      const weekday = new Date((day + ALMATY_OFFSET) * 1000).getUTCDay();
+      const worktime: WorkTime[] = weekday === 0 ? [] : [{ id: 1, branch_id: clinic.branches[0].id, day, time_from: 9 * 3600, time_to: 18 * 3600, user_id: me, doc_id: me }];
+      return ok({ records, worktime });
+    }
+    const patientMatch = path.match(/^\/api\/doctor\/patients\/(\d+)(\/visits|\/seeings)?$/);
+    if (patientMatch) {
+      const id = Number(patientMatch[1]);
+      if (!relates(clinic, me, id)) return fail(403, "forbidden");
+      if (patientMatch[2] === "/visits") return ok(clinic.journal.filter((r) => r.patient_id === id));
+      if (patientMatch[2] === "/seeings") return ok(clinic.seeings.filter((s) => s.patient_id === id));
+      const patient = clinic.patients.find((p) => p.id === id);
+      return patient ? ok(patient) : fail(404, "not_found");
+    }
+  }
+  return fail(404, "not_found");
 }

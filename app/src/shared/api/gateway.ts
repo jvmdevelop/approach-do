@@ -1,0 +1,44 @@
+import { request } from "./transport";
+import type {
+  AppointmentRequest, AuthResult, Availability, BookingServices, BookingStaff, Branch, CancelledAppointment, Clinic,
+  ClinicId, CreatedAppointment, JournalRecord, Patient, Payment, PaymentCheck, RegisterRequest, RegisterResult, Role,
+  Schedule, Seeing, Service, SessionUser, StaffName,
+} from "./types";
+
+function qs(params: Record<string, string | number | undefined>) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== "") search.set(key, String(value));
+  const text = search.toString();
+  return text ? `?${text}` : "";
+}
+
+const clinicPath = (clinic: ClinicId) => `/api/public/${encodeURIComponent(clinic)}`;
+
+export const api = {
+  clinics: () => request<Clinic[]>("GET", "/api/clinics"),
+  login: (clinic: ClinicId, role: Role, login: string, password: string) => request<AuthResult>("POST", "/api/auth/login", { clinic, role, login, password }),
+  register: (body: RegisterRequest) => request<RegisterResult>("POST", "/api/auth/register", body),
+  logout: () => request<{ ok: boolean }>("POST", "/api/auth/logout"),
+  me: () => request<SessionUser>("GET", "/api/auth/me"),
+
+  branches: (clinic: ClinicId) => request<Branch[]>("GET", `${clinicPath(clinic)}/branches`),
+  bookingServices: (clinic: ClinicId, branchId: number) => request<BookingServices>("GET", `${clinicPath(clinic)}/booking/services${qs({ branch_id: branchId })}`),
+  bookingStaff: (clinic: ClinicId, branchId: number, serviceIds: number[]) => request<BookingStaff[]>("GET", `${clinicPath(clinic)}/booking/staff${qs({ branch_id: branchId, service_ids: serviceIds.join(",") })}`),
+  availability: (clinic: ClinicId, branchId: number, serviceIds: number[], staffId: number, date?: string) =>
+    request<Availability>("GET", `${clinicPath(clinic)}/booking/slots${qs({ branch_id: branchId, service_ids: serviceIds.join(","), staff_id: staffId, date })}`),
+
+  services: (branchId: number) => request<Service[]>("GET", `/api/dir/services${qs({ branch_id: branchId })}`),
+  staff: () => request<StaffName[]>("GET", "/api/dir/staff"),
+
+  visits: () => request<JournalRecord[]>("GET", "/api/me/visits"),
+  seeings: () => request<Seeing[]>("GET", "/api/me/seeings"),
+  payments: () => request<Payment[]>("GET", "/api/me/payments"),
+  checks: () => request<PaymentCheck[]>("GET", "/api/me/checks"),
+  book: (body: AppointmentRequest) => request<CreatedAppointment>("POST", "/api/me/appointments", body),
+  cancel: (id: number) => request<CancelledAppointment>("DELETE", `/api/me/appointments/${id}`),
+
+  schedule: (day: string) => request<Schedule>("GET", `/api/doctor/schedule${qs({ day })}`),
+  patient: (id: number) => request<Patient>("GET", `/api/doctor/patients/${id}`),
+  patientVisits: (id: number) => request<JournalRecord[]>("GET", `/api/doctor/patients/${id}/visits`),
+  patientSeeings: (id: number) => request<Seeing[]>("GET", `/api/doctor/patients/${id}/seeings`),
+};

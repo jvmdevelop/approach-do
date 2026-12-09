@@ -1,7 +1,7 @@
 import { Box, Card, Link, Stack, Typography } from "@mui/material";
 import ReceiptLongOutlinedIcon from "@mui/icons-material/ReceiptLongOutlined";
 import { useTranslation } from "react-i18next";
-import { myDoc } from "../../../shared/api/mydoc";
+import { api } from "../../../shared/api/gateway";
 import { formatDate, formatMoney } from "../../../shared/lib/format";
 import { useResource } from "../../../shared/lib/useResource";
 import { EmptyState, ErrorState, LoadingList, SectionTitle } from "../../../shared/ui/states";
@@ -12,8 +12,8 @@ export function PaymentsPage() {
   const { t, i18n } = useTranslation();
   const { session } = useActiveSession();
   const clinic = session.clinic.id;
-  const payments = useResource(`${clinic}:payments:${session.personId}`, () => myDoc.payments(clinic, session.personId));
-  const checks = useResource(`${clinic}:checks:${session.personId}`, () => myDoc.checks(clinic, session.personId));
+  const payments = useResource(`${clinic}:payments:${session.personId}`, api.payments);
+  const checks = useResource(`${clinic}:checks:${session.personId}`, api.checks);
   const checkById = new Map((checks.data ?? []).map((check) => [check.id, check]));
 
   if (payments.error && !payments.data) return <ErrorState error={payments.error} onRetry={payments.reload} />;

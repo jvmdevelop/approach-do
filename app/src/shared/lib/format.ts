@@ -34,10 +34,6 @@ export function isoDay(ts: number) {
   return new Date((ts + ALMATY_OFFSET) * 1000).toISOString().slice(0, 10);
 }
 
-export function addDays(ts: number, days: number) {
-  return ts + days * DAY;
-}
-
 export function maskIin(iin: string | null) {
   return iin && iin.length === 12 ? `${iin.slice(0, 2)}••••••••${iin.slice(-2)}` : "-";
 }

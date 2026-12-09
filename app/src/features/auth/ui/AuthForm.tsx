@@ -8,17 +8,17 @@ import { useTranslation } from "react-i18next";
 import { BrandLockup } from "../../../shared/ui/brand/BrandLogo";
 import { LanguageSelect } from "../../../shared/ui/LanguageSelect";
 import { errorText } from "../../../shared/ui/states";
-import { myDoc } from "../../../shared/api/mydoc";
+import { api } from "../../../shared/api/gateway";
 import { isDemoMode } from "../../../shared/api/transport";
 import { formatPhoneInput, isValidKzPhone } from "../../../shared/lib/format";
 import { useResource } from "../../../shared/lib/useResource";
 import { useSession, type Role } from "../../../entities/session/model/session";
-import { signIn, SignInError } from "../model/signIn";
+import { signIn } from "../model/signIn";
 
-export function AuthForm() {
+export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
   const { t } = useTranslation();
   const session = useSession();
-  const clinics = useResource("clinics", myDoc.clinics);
+  const clinics = useResource("clinics", api.clinics);
   const [role, setRole] = useState<Role>("patient");
   const [clinicId, setClinicId] = useState("");
   const [identifier, setIdentifier] = useState("");
@@ -53,7 +53,7 @@ export function AuthForm() {
     try {
       session.signIn(await signIn({ role, clinic, identifier, password }), remember);
     } catch (failure) {
-      setError(failure instanceof SignInError ? t(`auth.${failure.code}`) : errorText(failure));
+      setError(errorText(failure));
     } finally {
       setPending(false);
     }
@@ -70,13 +70,13 @@ export function AuthForm() {
       </Box>
       <SettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <Typography component="h2" variant="h5" sx={{ pt: 2, fontWeight: 650, letterSpacing: "-.035em" }}>{t("auth.title")}</Typography>
-      {isDemoMode && <Alert severity="info">{t("auth.demo")}<br /><b>{t("auth.demoHint")}</b></Alert>}
+      {isDemoMode() && <Alert severity="info">{t("auth.demo")}<br /><b>{t("auth.demoHint")}</b></Alert>}
       <ToggleButtonGroup exclusive fullWidth color="primary" value={role} onChange={(_, value) => changeRole(value)} sx={{ "& .MuiToggleButton-root": { py: 1, textTransform: "none", fontWeight: 600 } }}>
         <ToggleButton value="patient">{t("auth.patient")}</ToggleButton>
         <ToggleButton value="doctor">{t("auth.doctor")}</ToggleButton>
       </ToggleButtonGroup>
       {clinics.error && <Alert severity="error">{errorText(clinics.error)}</Alert>}
-      {clinics.data && clinicList.length === 0 && <Alert severity="warning">{t("auth.noClinics")}</Alert>}
+      {clinics.data && clinicList.length === 0 && <Alert severity="warning">{t("errors.unknown_clinic")}</Alert>}
       {clinicList.length > 1 && <FormControl fullWidth>
         <InputLabel id="clinic-label">{t("auth.clinic")}</InputLabel>
         <Select labelId="clinic-label" label={t("auth.clinic")} value={clinic?.id ?? ""} onChange={(event) => setClinicId(event.target.value)}>
@@ -91,6 +91,7 @@ export function AuthForm() {
       <FormControlLabel sx={{ mr: 0, mt: "0 !important" }} control={<Checkbox checked={remember} onChange={(event) => setRemember(event.target.checked)} size="small" />} label={<Typography variant="body2">{t("auth.remember")}</Typography>} />
       {error && <Alert severity="error">{error}</Alert>}
       <Button type="submit" variant="contained" size="large" disableElevation fullWidth loading={pending} disabled={!clinic} sx={{ mt: 1 }}>{t("auth.submit")}</Button>
+      {role === "patient" && <Button variant="text" onClick={onFirstVisit} sx={{ mt: "8px !important" }}>{t("guest.cta")}</Button>}
     </Stack>
   </Box>;
 }

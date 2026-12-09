@@ -2,26 +2,6 @@ export type ClinicId = string;
 
 export type Clinic = { id: ClinicId; name: string };
 
-export type Pagination = Record<string, number | string | boolean | null>;
-
-export type Envelope<T> = {
-  IsSuccess: boolean;
-  Error: string | null;
-  Data: T | null;
-  Pagination: Pagination | null;
-};
-
-export type Query = Record<string, string | number | undefined>;
-
-export type Resource =
-  | "branches" | "patients" | "patientsources" | "services" | "servicecategories"
-  | "patient-seeing" | "journal" | "journaldatalog" | "journalpayments"
-  | "cashboxes" | "cashboxitems" | "cashshifts" | "worktime" | "users" | "positions"
-  | "userpositions" | "paymentchecks" | "countries" | "bookingservices" | "bookingstaff"
-  | "bookingavailability" | "reviews";
-
-export type Mutation = "create_patient" | "create_payment" | "cancel_payment" | "create_appointment";
-
 export type Branch = { id: number; name: string; short_name: string | null; director?: string | null; bin?: string | null };
 
 export type Patient = {
@@ -36,10 +16,6 @@ export type Patient = {
 };
 
 export type User = { id: number; fullname: string; username: string };
-
-export type PatientSource = { id: number; name: string };
-
-export type Country = { id: number; flag: string; name: string; prefix: string; code: string; mask: string };
 
 export type Service = { id: number; branch_id: number; cat_id: number; name: string; cost: string | number; duration: number; status: number };
 
@@ -125,9 +101,15 @@ export type AppointmentRequest = {
   service_ids: string;
   day: string;
   time_from: string;
-  country_id: number;
-  source: number;
-  cl_id: number;
+};
+
+export type RegisterRequest = AppointmentRequest & {
+  clinic: ClinicId;
+  fio: string;
+  dob: string;
+  sex: 0 | 1;
+  phone: string;
+  iin: string;
 };
 
 export type CreatedAppointment = {
@@ -144,9 +126,21 @@ export type CreatedAppointment = {
 
 export type CancelledAppointment = { id: number; status: 0; calling_res: string | null; comment: string | null; cancelled_at: string };
 
+export type Role = "patient" | "doctor";
+
+export type SessionUser = { role: Role; clinic: Clinic; personId: number; name: string; branchId: number | null };
+
+export type AuthResult = { token: string; user: SessionUser };
+
+export type RegisterResult = AuthResult & { password: string; appointment: CreatedAppointment };
+
+export type Schedule = { records: JournalRecord[]; worktime: WorkTime[] };
+
+export type StaffName = { id: number; fullname: string };
+
 export class ApiFailure extends Error {
-  constructor(message: string, readonly details: string | null = null) {
-    super(message);
+  constructor(readonly code: string, readonly details: string | null = null, readonly status = 0) {
+    super(code);
     this.name = "ApiFailure";
   }
 }

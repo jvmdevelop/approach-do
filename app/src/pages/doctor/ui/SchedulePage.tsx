@@ -1,67 +1,142 @@
-import { useMemo } from "react";
-import { Box, ButtonBase, Stack, Typography } from "@mui/material";
+import { useEffect, useState } from "react";
+import { Box, Card, CardActionArea, Stack, Typography, alpha, useTheme } from "@mui/material";
 import { useTranslation } from "react-i18next";
-import { myDoc } from "../../../shared/api/mydoc";
-import { addDays, almatyToday, formatTime, isoDay } from "../../../shared/lib/format";
+import { api } from "../../../shared/api/gateway";
+import type { JournalRecord } from "../../../shared/api/types";
+import { absoluteTime, almatyToday, formatTime, isoDay } from "../../../shared/lib/format";
+import { durationLabel } from "../../../shared/lib/calendar";
 import { useResource } from "../../../shared/lib/useResource";
-import { EmptyState, ErrorState, LoadingList, SectionTitle } from "../../../shared/ui/states";
+import { EmptyState, ErrorState, LoadingList } from "../../../shared/ui/states";
 import { useActiveSession } from "../../../entities/session/model/session";
 import { usePatient, useServiceNames } from "../../../entities/clinic/model/directory";
-import { VisitCard } from "../../../entities/visit/ui/VisitCard";
-import type { JournalRecord } from "../../../shared/api/types";
+import { VisitStatus } from "../../../entities/visit/ui/VisitCard";
+import { DateNavigator } from "./DateNavigator";
 
-function weekdayShort(ts: number, language: string) {
-  const locale = language === "kz" ? "kk-KZ" : language === "en" ? "en-GB" : "ru-RU";
-  return new Intl.DateTimeFormat(locale, { timeZone: "Asia/Almaty", weekday: "short" }).format(ts * 1000);
+const MIN_GAP = 15 * 60;
+
+type Item =
+  | { kind: "visit"; from: number; to: number; record: JournalRecord }
+  | { kind: "free"; from: number; to: number }
+  | { kind: "now"; from: number };
+
+function buildTimeline(records: JournalRecord[], hours: { from: number; to: number } | null, now: number | null): Item[] {
+  const visits = records.map((record) => ({ kind: "visit" as const, record, from: absoluteTime(record.day, record.timefrom), to: absoluteTime(record.day, record.timeto) })).sort((a, b) => a.from - b.from);
+  const items: Item[] = [];
+  let cursor = hours?.from ?? visits[0]?.from ?? 0;
+  for (const visit of visits) {
+    if (hours && visit.from - cursor >= MIN_GAP) items.push({ kind: "free", from: cursor, to: visit.from });
+    items.push(visit);
+    cursor = Math.max(cursor, visit.to);
+  }
+  if (hours && hours.to - cursor >= MIN_GAP) items.push({ kind: "free", from: cursor, to: hours.to });
+  const start = hours?.from ?? visits[0]?.from;
+  const end = hours?.to ?? visits[visits.length - 1]?.to;
+  if (now !== null && start !== undefined && end !== undefined && now >= start && now <= end) {
+    const index = items.findIndex((item) => item.from > now);
+    items.splice(index === -1 ? items.length : index, 0, { kind: "now", from: now });
+  }
+  return items;
 }
 
-function dayNumber(ts: number) {
-  return new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Almaty", day: "numeric" }).format(ts * 1000);
+function useNow() {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now() / 1000), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now;
 }
 
 export function SchedulePage({ day, onDayChange, onOpenPatient }: { day: number; onDayChange: (day: number) => void; onOpenPatient: (patientId: number) => void }) {
   const { t, i18n } = useTranslation();
   const { session } = useActiveSession();
   const clinic = session.clinic.id;
-  const today = almatyToday();
-  const days = useMemo(() => Array.from({ length: 14 }, (_, i) => addDays(today, i - 1)), [today]);
-  const journal = useResource(`${clinic}:journal:master:${session.personId}:${day}`, () => myDoc.journal(clinic, { master_id: session.personId, day: isoDay(day), rec_status: 1 }));
-  const work = useResource(`${clinic}:worktime:${session.personId}:${day}`, () => myDoc.workTime(clinic, session.personId, day));
-  const records = (journal.data ?? []).filter((r) => r.rec_status === 1).sort((a, b) => a.timefrom - b.timefrom);
-  const hours = (work.data ?? []).filter((w) => w.day === day || isoDay(w.day) === isoDay(day));
+  const now = useNow();
+  const schedule = useResource(`${clinic}:schedule:${session.personId}:${day}`, () => api.schedule(isoDay(day)));
+  const journal = { ...schedule, data: schedule.data?.records };
+
+  const records = (schedule.data?.records ?? []).filter((r) => r.rec_status === 1);
+  const shifts = (schedule.data?.worktime ?? []).filter((w) => isoDay(w.day) === isoDay(day)).sort((a, b) => a.time_from - b.time_from);
+  const hours = shifts.length ? { from: absoluteTime(day, shifts[0].time_from), to: absoluteTime(day, shifts[shifts.length - 1].time_to) } : null;
+  const timeline = buildTimeline(records, hours, day === almatyToday() ? now : null);
+  const freeSeconds = timeline.reduce((sum, item) => sum + (item.kind === "free" ? item.to - item.from : 0), 0);
 
   return <>
-    <Stack direction="row" spacing={1} sx={{ overflowX: "auto", mx: -2, px: 2, pb: .5, scrollbarWidth: "none" }}>
-      {days.map((d) => {
-        const selected = d === day;
-        return <ButtonBase key={d} onClick={() => onDayChange(d)} sx={{ flex: "none", width: 52, py: 1, borderRadius: 3, flexDirection: "column", bgcolor: selected ? "primary.main" : "background.paper", color: selected ? "#fff" : "text.primary", border: 1, borderColor: selected ? "primary.main" : "divider" }}>
-          <Typography sx={{ fontSize: 11, opacity: .8, textTransform: "capitalize" }}>{weekdayShort(d, i18n.language)}</Typography>
-          <Typography sx={{ fontSize: 18, fontWeight: 700 }}>{dayNumber(d)}</Typography>
-          <Box sx={{ width: 4, height: 4, borderRadius: "50%", bgcolor: d === today ? (selected ? "#fff" : "primary.main") : "transparent" }} />
-        </ButtonBase>;
-      })}
-    </Stack>
+    <DateNavigator day={day} onChange={onDayChange} />
 
-    <SectionTitle aside={journal.data && <Typography variant="body2" color="text.secondary">{t("doctor.patients", { count: records.length })}</Typography>}>
-      {hours.length > 0 ? t("doctor.workHours", { from: formatTime(hours[0].time_from, i18n.language), to: formatTime(hours[hours.length - 1].time_to, i18n.language) }) : work.data ? t("doctor.dayOff") : " "}
-    </SectionTitle>
+    <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1.4fr 1fr", gap: 1, mt: 2.5 }}>
+      <Stat label={t("doctor.statPatients")} value={journal.data ? String(records.length) : "-"} />
+      <Stat label={t("doctor.statHours")} value={hours ? `${formatTime(hours.from, i18n.language)}-${formatTime(hours.to, i18n.language)}` : schedule.data ? t("doctor.dayOff") : "-"} small />
+      <Stat label={t("doctor.statFree")} value={hours && journal.data ? durationLabel(freeSeconds, i18n.language) : "-"} />
+    </Box>
 
-    {journal.error && !journal.data ? <ErrorState error={journal.error} onRetry={journal.reload} />
-      : !journal.data ? <LoadingList />
-      : records.length === 0 ? <EmptyState text={t("doctor.noAppointments")} />
-      : <Stack spacing={1.25}>{records.map((record) => <ScheduleRow key={record.id} record={record} onOpen={() => onOpenPatient(record.patient_id)} />)}</Stack>}
+    <Box sx={{ mt: 2.5 }}>
+      {journal.error && !journal.data ? <ErrorState error={journal.error} onRetry={journal.reload} />
+        : !journal.data ? <LoadingList rows={3} height={72} />
+        : records.length === 0 && !hours ? <EmptyState text={t("doctor.noAppointments")} />
+        : <Stack spacing={1}>{timeline.map((item) => <TimelineRow key={`${item.kind}-${item.from}`} item={item} onOpen={onOpenPatient} />)}</Stack>}
+    </Box>
   </>;
 }
 
-function ScheduleRow({ record, onOpen }: { record: JournalRecord; onOpen: () => void }) {
+function Stat({ label, value, small = false }: { label: string; value: string; small?: boolean }) {
+  return <Card sx={{ p: 1.5, minWidth: 0 }}>
+    <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>{label}</Typography>
+    <Typography noWrap sx={{ fontWeight: 700, fontSize: small ? 14.5 : 17, mt: .4, letterSpacing: "-.01em" }}>{value}</Typography>
+  </Card>;
+}
+
+function TimeLabel({ from, to }: { from: number; to?: number }) {
+  const { i18n } = useTranslation();
+  return <Box sx={{ width: 46, flex: "none", textAlign: "right", pt: 1.25 }}>
+    <Typography sx={{ fontSize: 13.5, fontWeight: 700, lineHeight: 1.2 }}>{formatTime(from, i18n.language)}</Typography>
+    {to !== undefined && <Typography sx={{ fontSize: 11.5, color: "text.secondary" }}>{formatTime(to, i18n.language)}</Typography>}
+  </Box>;
+}
+
+function TimelineRow({ item, onOpen }: { item: Item; onOpen: (patientId: number) => void }) {
+  const { t, i18n } = useTranslation();
+  const theme = useTheme();
+
+  if (item.kind === "now") {
+    return <Stack direction="row" sx={{ alignItems: "center", gap: 1.5, py: .25 }} aria-label={t("doctor.now")}>
+      <Typography sx={{ width: 46, textAlign: "right", fontSize: 11.5, fontWeight: 700, color: "error.main" }}>{formatTime(item.from, i18n.language)}</Typography>
+      <Box sx={{ flex: 1, height: 2, bgcolor: "error.main", borderRadius: 1, position: "relative", "&::before": { content: '""', position: "absolute", left: -4, top: -3.5, width: 9, height: 9, borderRadius: "50%", bgcolor: "error.main" } }} />
+    </Stack>;
+  }
+
+  if (item.kind === "free") {
+    return <Stack direction="row" sx={{ gap: 1.5 }}>
+      <TimeLabel from={item.from} />
+      <Box sx={{ flex: 1, minWidth: 0, border: "1.5px dashed", borderColor: "divider", borderRadius: 3, px: 1.75, py: 1.25, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
+        <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: "text.secondary" }}>{t("doctor.free")}</Typography>
+        <Typography noWrap sx={{ fontSize: 13, color: "text.secondary" }}>{t("doctor.until", { time: formatTime(item.to, i18n.language) })} · {durationLabel(item.to - item.from, i18n.language)}</Typography>
+      </Box>
+    </Stack>;
+  }
+
+  const accent = item.record.status === 2 ? theme.palette.success.main : item.record.status === 3 ? theme.palette.error.main : theme.palette.primary.main;
+  return <Stack direction="row" sx={{ gap: 1.5 }}>
+    <TimeLabel from={item.from} to={item.to} />
+    <Card sx={{ flex: 1, minWidth: 0, position: "relative", overflow: "hidden", "&::before": { content: '""', position: "absolute", left: 0, top: 0, bottom: 0, width: 4, bgcolor: accent, zIndex: 1 } }}>
+      <CardActionArea onClick={() => onOpen(item.record.patient_id)} sx={{ pl: 2, pr: 1.75, py: 1.25, bgcolor: alpha(accent, .05) }}>
+        <AppointmentContent record={item.record} />
+      </CardActionArea>
+    </Card>
+  </Stack>;
+}
+
+function AppointmentContent({ record }: { record: JournalRecord }) {
   const { t } = useTranslation();
   const { session } = useActiveSession();
   const patient = usePatient(session.clinic.id, record.patient_id);
   const services = useServiceNames(session.clinic.id, record.branch_id);
   const serviceText = record.details.map((d) => services.get(d.service_id)).filter(Boolean).join(", ");
-  return <Box>
-    <VisitCard record={record} lead="time" onClick={onOpen}
-      title={patient.data?.fio ?? t("doctor.loadingPatient", { id: record.patient_id })}
-      meta={serviceText || undefined} />
-  </Box>;
+  return <>
+    <Stack direction="row" sx={{ alignItems: "flex-start", justifyContent: "space-between", gap: 1 }}>
+      <Typography sx={{ fontWeight: 650, fontSize: 15, lineHeight: 1.3 }}>{patient.data?.fio ?? t("doctor.loadingPatient", { id: record.patient_id })}</Typography>
+      <VisitStatus record={record} />
+    </Stack>
+    {serviceText && <Typography variant="body2" color="text.secondary" sx={{ mt: .25 }}>{serviceText}</Typography>}
+  </>;
 }

@@ -1,108 +1,100 @@
-rust_i18n::i18n!("locales", fallback = "en");
+use std::time::Duration;
 
-mod locale;
-mod my_doc;
-
-use my_doc::{ApiError, ApiResponse, Clinic, ClinicRegistry, Mutation, Query, Resource};
-use serde::Serialize;
+use reqwest::{Client, Method};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Serialize)]
-struct CommandError {
-    message: String,
-    details: Option<String>,
+struct Gateway {
+    http: Client,
+    base_url: Option<String>,
 }
 
-impl From<ApiError> for CommandError {
-    fn from(error: ApiError) -> Self {
+impl Gateway {
+    fn from_environment() -> Self {
+        let _ = dotenvy::dotenv();
+        let base_url = std::env::var("MYDOC_GATEWAY_URL")
+            .ok()
+            .or_else(|| option_env!("MYDOC_GATEWAY_URL").map(str::to_owned))
+            .map(|url| url.trim().trim_end_matches('/').to_owned())
+            .filter(|url| url.starts_with("http://") || url.starts_with("https://"));
         Self {
-            message: error.to_string(),
-            details: error.api_message().map(str::to_owned),
+            http: Client::builder()
+                .timeout(Duration::from_secs(30))
+                .build()
+                .expect("http client"),
+            base_url,
         }
     }
 }
 
-type Registry<'a> = tauri::State<'a, ClinicRegistry>;
-type CommandResult = Result<ApiResponse<Value>, CommandError>;
-
-#[tauri::command]
-fn my_doc_clinics(registry: Registry<'_>) -> Vec<Clinic> {
-    registry.clinics().to_vec()
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GatewayRequest {
+    method: String,
+    path: String,
+    body: Option<Value>,
+    token: Option<String>,
 }
 
-#[tauri::command]
-async fn my_doc_list(
-    registry: Registry<'_>,
-    clinic: String,
-    resource: Resource,
-    query: Query,
-) -> CommandResult {
-    Ok(registry.client(&clinic)?.list(resource, query).await?)
-}
-
-#[tauri::command]
-async fn my_doc_branch(registry: Registry<'_>, clinic: String, id: u64) -> CommandResult {
-    Ok(registry.client(&clinic)?.branch(id).await?)
-}
-
-#[tauri::command]
-async fn my_doc_review(registry: Registry<'_>, clinic: String, id: u64) -> CommandResult {
-    Ok(registry.client(&clinic)?.review(id).await?)
-}
-
-#[tauri::command]
-async fn my_doc_mutate(
-    registry: Registry<'_>,
-    clinic: String,
-    action: Mutation,
+#[derive(Serialize)]
+struct GatewayResponse {
+    status: u16,
     body: Value,
-) -> CommandResult {
-    Ok(registry.client(&clinic)?.mutate(action, body).await?)
 }
 
 #[tauri::command]
-async fn my_doc_cancel_appointment(
-    registry: Registry<'_>,
-    clinic: String,
-    id: u64,
-    query: Query,
-) -> CommandResult {
-    Ok(registry
-        .client(&clinic)?
-        .cancel_appointment(id, query)
-        .await?)
+fn gateway_configured(gateway: tauri::State<'_, Gateway>) -> bool {
+    gateway.base_url.is_some()
 }
 
 #[tauri::command]
-async fn my_doc_reschedule_appointment(
-    registry: Registry<'_>,
-    clinic: String,
-    id: u64,
-    body: Value,
-) -> CommandResult {
-    Ok(registry
-        .client(&clinic)?
-        .reschedule_appointment(id, body)
-        .await?)
+async fn gateway_request(
+    gateway: tauri::State<'_, Gateway>,
+    request: GatewayRequest,
+) -> Result<GatewayResponse, String> {
+    let base_url = gateway
+        .base_url
+        .as_deref()
+        .ok_or("gateway_not_configured")?;
+    if !request.path.starts_with("/api/") || request.path.contains("..") {
+        return Err("invalid_path".into());
+    }
+    let method = match request.method.as_str() {
+        "GET" => Method::GET,
+        "POST" => Method::POST,
+        "DELETE" => Method::DELETE,
+        _ => return Err("invalid_method".into()),
+    };
+    let mut builder = gateway
+        .http
+        .request(method, format!("{base_url}{}", request.path));
+    if let Some(token) = request.token.filter(|token| !token.is_empty()) {
+        builder = builder.bearer_auth(token);
+    }
+    if let Some(body) = request.body {
+        builder = builder.json(&body);
+    }
+    let response = builder
+        .send()
+        .await
+        .map_err(|_| "gateway_unreachable".to_owned())?;
+    let status = response.status().as_u16();
+    let text = response
+        .text()
+        .await
+        .map_err(|_| "gateway_unreachable".to_owned())?;
+    let body = serde_json::from_str(&text).unwrap_or(Value::Null);
+    Ok(GatewayResponse { status, body })
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    locale::configure_system_locale();
-
     tauri::Builder::default()
-        .manage(
-            ClinicRegistry::from_environment().expect("invalid MY_DOC_CLINICS / MY_DOC_API_TOKEN"),
-        )
+        .manage(Gateway::from_environment())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
-            my_doc_clinics,
-            my_doc_list,
-            my_doc_branch,
-            my_doc_review,
-            my_doc_mutate,
-            my_doc_cancel_appointment,
-            my_doc_reschedule_appointment,
+            gateway_configured,
+            gateway_request
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

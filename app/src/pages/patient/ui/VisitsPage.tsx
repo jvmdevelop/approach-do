@@ -5,7 +5,7 @@ import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import EventBusyOutlinedIcon from "@mui/icons-material/EventBusyOutlined";
 import MoreHorizRoundedIcon from "@mui/icons-material/MoreHorizRounded";
 import { useTranslation } from "react-i18next";
-import { myDoc } from "../../../shared/api/mydoc";
+import { api } from "../../../shared/api/gateway";
 import type { JournalRecord } from "../../../shared/api/types";
 import { absoluteTime, firstName, formatDate, formatMoney, formatTime, initials, relativeDay, shortName } from "../../../shared/lib/format";
 import { invalidate, useResource } from "../../../shared/lib/useResource";
@@ -18,7 +18,7 @@ export function VisitsPage({ onBook }: { onBook: () => void }) {
   const { t, i18n } = useTranslation();
   const { session } = useActiveSession();
   const clinic = session.clinic.id;
-  const journal = useResource(`${clinic}:journal:patient:${session.personId}`, () => myDoc.journal(clinic, { patient_id: session.personId }));
+  const journal = useResource(`${clinic}:journal:patient:${session.personId}`, api.visits);
   const services = useServiceNames(clinic, session.branchId);
   const staff = useStaffNames(clinic);
   const [toCancel, setToCancel] = useState<JournalRecord | null>(null);
@@ -35,7 +35,7 @@ export function VisitsPage({ onBook }: { onBook: () => void }) {
     setCancelling(true);
     setCancelError(null);
     try {
-      await myDoc.cancelAppointment(clinic, toCancel.id, "Отменено пациентом в приложении MyDoc");
+      await api.cancel(toCancel.id);
       invalidate(`${clinic}:journal`);
       setToCancel(null);
       setNotice(t("visits.cancelled"));
