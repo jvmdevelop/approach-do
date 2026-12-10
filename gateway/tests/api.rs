@@ -752,3 +752,69 @@ async fn patient_card_reads_the_journal_once() {
     }
     assert_eq!(h.fake.count("journal"), 1);
 }
+
+#[tokio::test]
+async fn freed_time_is_offered_to_the_waiting_patient() {
+    let h = Harness::new().await;
+    h.fake.offline.store(true, std::sync::atomic::Ordering::SeqCst);
+    let slots_url = format!("/api/public/clinic-1/booking/slots?branch_id=1&service_ids=101&staff_id={DOCTOR}");
+    let (_, slots) = h.get("", &slots_url).await;
+    let day = slots["date"].as_str().unwrap().to_owned();
+    let time = |i: usize| slots["slots"][i]["from_time"].as_str().unwrap().to_owned();
+    let send = async |method: reqwest::Method, path: &str, token: &str, body: Value| {
+        let request = h.http.request(method, format!("{}{path}", h.base)).bearer_auth(token);
+        let response = request.json(&body).send().await.unwrap();
+        (response.status().as_u16(), response.json::<Value>().await.unwrap())
+    };
+    use reqwest::Method;
+    let visit = |from: String| json!({ "branch_id": 1, "master_id": DOCTOR, "service_ids": "101", "day": day, "time_from": from });
+
+    let first = h.token("patient", "77011112233", "patient-pass").await;
+    let (status, early) = send(Method::POST, "/api/me/appointments", &first, visit(time(0))).await;
+    assert_eq!(status, 200);
+
+    let mut guest = visit(time(2));
+    let person = json!({ "clinic": "clinic-1", "fio": "Новый Пациент", "dob": "1990-05-15", "sex": 1, "phone": "+7 705 000 11 22", "iin": "900515300999" });
+    guest
+        .as_object_mut()
+        .unwrap()
+        .extend(person.as_object().unwrap().clone());
+    let (_, account) = send(Method::POST, "/api/auth/register", "", guest).await;
+    let second = account["token"].as_str().unwrap().to_owned();
+    let late = account["appointment"]["id"].as_u64().unwrap();
+
+    let wait = format!("/api/me/appointments/{late}/wait");
+    assert_eq!(send(Method::POST, &wait, &first, json!({})).await.0, 404);
+    assert_eq!(send(Method::POST, &wait, &second, json!({})).await.0, 200);
+    assert_eq!(h.get(&second, "/api/me/offers").await, (200, json!([])));
+
+    let cancel = format!("/api/me/appointments/{}", early["id"]);
+    assert_eq!(send(Method::DELETE, &cancel, &first, json!({})).await.0, 200);
+    assert_eq!(h.get(&first, "/api/me/offers").await, (200, json!([])));
+    let (_, offers) = h.get(&second, "/api/me/offers").await;
+    assert_eq!(offers[0]["record_id"], json!(late));
+
+    let accept = format!("/api/me/offers/{}/accept", offers[0]["id"]);
+    let body = json!({ "record_id": late });
+    assert_eq!(send(Method::POST, &accept, &first, body.clone()).await.0, 404);
+    let (status, moved) = send(Method::POST, &accept, &second, body.clone()).await;
+    assert_eq!((status, &moved["time_from"]), (200, &json!(time(0))));
+    assert_eq!(send(Method::POST, &accept, &second, body).await.0, 409);
+
+    let (_, visits) = h.get(&second, "/api/me/visits").await;
+    let active: Vec<&Value> = visits
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|v| v["rec_status"] == json!(1))
+        .collect();
+    assert_eq!((active.len(), &active[0]["id"]), (1, &moved["id"]));
+    let (_, free) = h.get("", &slots_url).await;
+    assert!(
+        free["slots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["from_time"] == json!(time(2)))
+    );
+}

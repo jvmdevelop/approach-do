@@ -21,6 +21,7 @@ import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import EventBusyOutlinedIcon from "@mui/icons-material/EventBusyOutlined";
+import HistoryToggleOffRoundedIcon from "@mui/icons-material/HistoryToggleOffRounded";
 import MoreHorizRoundedIcon from "@mui/icons-material/MoreHorizRounded";
 import { useTranslation } from "react-i18next";
 import { api } from "../../../shared/api/gateway";
@@ -40,6 +41,8 @@ import { invalidate, useResource } from "../../../shared/lib/useResource";
 import { ErrorState, LoadingList, SectionTitle, errorText } from "../../../shared/ui/states";
 import { useActiveSession } from "../../../entities/session/model/session";
 import { useServiceNames, useStaffNames } from "../../../entities/clinic/model/directory";
+import { useOffers } from "../../../features/waitlist/model/useOffers";
+import { OfferCard } from "../../../features/waitlist/ui/OfferCard";
 import { VisitCard, VisitStatus, visitTotal } from "../../../entities/visit/ui/VisitCard";
 
 const CONFIRM_WINDOW = 3 * 86400;
@@ -49,6 +52,10 @@ export function VisitsPage({ onBook }: { onBook: () => void }) {
   const { session } = useActiveSession();
   const clinic = session.clinic.id;
   const journal = useResource(`${clinic}:journal:patient:${session.personId}`, api.visits);
+  const waiting = Boolean(
+    journal.data?.some((r) => r.waiting && r.rec_status === 1 && absoluteTime(r.day, r.timefrom) > Date.now() / 1000),
+  );
+  const { offers, reload: reloadOffers } = useOffers(`${clinic}:offers:${session.personId}`, waiting);
   const services = useServiceNames(clinic, session.branchId);
   const staff = useStaffNames(clinic);
   const [toCancel, setToCancel] = useState<JournalRecord | null>(null);
@@ -62,7 +69,12 @@ export function VisitsPage({ onBook }: { onBook: () => void }) {
       .filter(Boolean)
       .join(", ") || t("common.doctor");
   const doctor = (r: JournalRecord) => staff.get(r.master_id) ?? "";
-  const cancelAction = (r: JournalRecord) => [
+  const visitActions = (r: JournalRecord) => [
+    {
+      label: t(r.waiting ? "waitlist.stop" : "waitlist.start"),
+      icon: <HistoryToggleOffRoundedIcon fontSize="small" />,
+      onClick: () => void toggleWaiting(r),
+    },
     {
       label: t("visits.cancelVisit"),
       icon: <EventBusyOutlinedIcon fontSize="small" />,
@@ -106,6 +118,22 @@ export function VisitsPage({ onBook }: { onBook: () => void }) {
       await api.confirm(record.id);
       invalidate(`${clinic}:journal`);
       journal.reload();
+    } catch (error) {
+      setNotice(errorText(error));
+    }
+  }
+
+  function refresh(message?: string) {
+    invalidate(`${clinic}:journal`);
+    invalidate(`${clinic}:offers`);
+    journal.reload();
+    if (message) setNotice(message);
+  }
+
+  async function toggleWaiting(record: JournalRecord) {
+    try {
+      await (record.waiting ? api.stopWaiting(record.id) : api.wait(record.id));
+      refresh();
     } catch (error) {
       setNotice(errorText(error));
     }
@@ -169,6 +197,16 @@ export function VisitsPage({ onBook }: { onBook: () => void }) {
     <>
       {header}
 
+      {offers.slice(0, 1).map((offer) => (
+        <OfferCard
+          key={offer.id}
+          offer={offer}
+          doctor={staff.get(offer.master_id) ?? ""}
+          onAccepted={() => refresh(t("waitlist.moved"))}
+          onFailed={reloadOffers}
+        />
+      ))}
+
       {next ? (
         <NextVisit
           record={next}
@@ -176,6 +214,7 @@ export function VisitsPage({ onBook }: { onBook: () => void }) {
           doctor={doctor(next)}
           onCancel={() => setToCancel(next)}
           onConfirm={() => confirmVisit(next)}
+          onToggleWaiting={() => toggleWaiting(next)}
         />
       ) : null}
 
@@ -228,7 +267,7 @@ export function VisitsPage({ onBook }: { onBook: () => void }) {
                 record={r}
                 title={title(r)}
                 meta={`${formatTime(absoluteTime(r.day, r.timefrom), i18n.language)} · ${shortName(doctor(r))}`}
-                actions={cancelAction(r)}
+                actions={visitActions(r)}
               />
             ))}
           </Stack>
@@ -294,12 +333,14 @@ function NextVisit({
   doctor,
   onCancel,
   onConfirm,
+  onToggleWaiting,
 }: {
   record: JournalRecord;
   title: string;
   doctor: string;
   onCancel: () => void;
   onConfirm: () => Promise<void>;
+  onToggleWaiting: () => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -417,6 +458,30 @@ function NextVisit({
         <Stack direction="row" spacing={0.75} sx={{ mt: 1.5, alignItems: "center", position: "relative" }}>
           <CheckRoundedIcon fontSize="small" />
           <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{t("visits.confirmed")}</Typography>
+        </Stack>
+      )}
+      {from > Date.now() / 1000 && (
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{ mt: 1.5, alignItems: "center", justifyContent: "space-between", position: "relative" }}
+        >
+          <Box sx={{ minWidth: 0 }}>
+            {record.waiting && (
+              <>
+                <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{t("waitlist.waiting")}</Typography>
+                <Typography sx={{ fontSize: 12, opacity: 0.85 }}>{t("waitlist.waitingHint")}</Typography>
+              </>
+            )}
+          </Box>
+          <Button
+            size="small"
+            startIcon={<HistoryToggleOffRoundedIcon />}
+            onClick={() => void onToggleWaiting()}
+            sx={{ color: "#fff", flex: "none", minHeight: 40, bgcolor: "rgba(255,255,255,.14)" }}
+          >
+            {t(record.waiting ? "waitlist.stop" : "waitlist.start")}
+          </Button>
         </Stack>
       )}
       <Menu

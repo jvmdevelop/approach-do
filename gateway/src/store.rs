@@ -1,3 +1,7 @@
+mod waitlist;
+
+pub use waitlist::{NewOpening, Opening};
+
 use std::{collections::HashSet, path::Path, sync::Mutex};
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -359,6 +363,7 @@ impl Store {
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.execute_batch(SCHEMA)?;
+        connection.execute_batch(waitlist::SCHEMA)?;
         Ok(Self {
             db: Mutex::new(connection),
         })

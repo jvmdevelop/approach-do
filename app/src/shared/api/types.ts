@@ -95,8 +95,11 @@ export type JournalRecord = {
   branch_id: number;
   request?: boolean;
   confirmed?: boolean;
+  waiting?: boolean;
   details: JournalDetail[];
 };
+
+export type Offer = { id: number; record_id: number; master_id: number; day: number; timefrom: number };
 
 export type SeeingDetail = { detail_id: number; group_num: number; group_name: string; data: string };
 

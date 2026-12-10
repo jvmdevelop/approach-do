@@ -12,6 +12,7 @@ import type {
   CreatedAppointment,
   IssuedPassword,
   JournalRecord,
+  Offer,
   Patient,
   Payment,
   PaymentCheck,
@@ -67,6 +68,11 @@ export const api = {
   checks: () => request<PaymentCheck[]>("GET", "/api/me/checks"),
   book: (body: AppointmentRequest) => request<CreatedAppointment>("POST", "/api/me/appointments", body),
   confirm: (id: number) => request<{ ok: boolean }>("POST", `/api/me/appointments/${id}/confirm`),
+  wait: (id: number) => request<{ ok: boolean }>("POST", `/api/me/appointments/${id}/wait`),
+  stopWaiting: (id: number) => request<{ ok: boolean }>("DELETE", `/api/me/appointments/${id}/wait`),
+  offers: () => request<Offer[]>("GET", "/api/me/offers"),
+  acceptOffer: (id: number, recordId: number) =>
+    request<CreatedAppointment>("POST", `/api/me/offers/${id}/accept`, { record_id: recordId }),
   cancel: (id: number) => request<CancelledAppointment>("DELETE", `/api/me/appointments/${id}`),
 
   schedule: (day: string) => request<Schedule>("GET", `/api/doctor/schedule${qs({ day })}`),

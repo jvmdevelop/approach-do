@@ -115,6 +115,16 @@ export const en: Messages = {
     copy: "Copy",
     done: "Done",
   },
+  waitlist: {
+    start: "I want an earlier time",
+    stop: "Stop waiting",
+    waiting: "Waiting for an earlier time",
+    waitingHint: "It will show up here if one opens",
+    freed: "An earlier time is available",
+    accept: "Take this time",
+    moveNote: "Your visit will be moved and the old time freed",
+    moved: "Visit moved",
+  },
   visits: {
     confirm: "I'll be there",
     decline: "I can't come",

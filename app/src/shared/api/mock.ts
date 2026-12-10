@@ -588,6 +588,14 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
       record.confirmed = true;
       return ok({ ok: true });
     }
+    if (path === "/api/me/offers") return ok([]);
+    const wait = path.match(/^\/api\/me\/appointments\/(\d+)\/wait$/);
+    if (wait) {
+      const record = clinic.journal.find((r) => r.id === Number(wait[1]) && r.patient_id === me);
+      if (!record) return fail(404, "not_found");
+      record.waiting = method === "POST";
+      return ok({ ok: true });
+    }
     const cancel = path.match(/^\/api\/me\/appointments\/(\d+)$/);
     if (cancel && method === "DELETE") {
       const record = clinic.journal.find((r) => r.id === Number(cancel[1]) && r.patient_id === me);

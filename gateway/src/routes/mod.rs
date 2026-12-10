@@ -6,6 +6,7 @@ mod patient;
 mod protocols;
 mod registration;
 mod visits;
+mod waitlist;
 
 use std::time::Duration;
 
@@ -25,6 +26,7 @@ pub fn router(state: AppState) -> Router {
         .merge(registration::routes())
         .merge(catalog::routes())
         .merge(patient::routes())
+        .merge(waitlist::routes())
         .merge(doctor::routes())
         .merge(protocols::routes())
         .with_state(state)
