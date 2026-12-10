@@ -14,6 +14,8 @@ export ANDROID_HOME := $(SDK)
 export NDK_HOME := $(or $(NDK_HOME),$(lastword $(sort $(wildcard $(SDK)/ndk/*))))
 export JAVA_HOME := $(or $(JAVA_HOME),$(JAVA_DEFAULT))
 
+NEXT = $(shell git tag -l "v*" --sort=-v:refname | head -1 | sed "s/^v//" | awk -F. '{ printf "%d.%d.%d", $$1, $$2, $$3 + 1 }')
+
 GATEWAY ?= $(if $(IP),http://$(IP):8787)
 TARGET ?= aarch64
 KEYSTORE ?= $(HOME)/.android/debug.keystore
@@ -27,7 +29,7 @@ SIGNER := $(lastword $(sort $(wildcard $(SDK)/build-tools/*)))/apksigner
 ADB := $(SDK)/platform-tools/adb
 
 .DEFAULT_GOAL := apk
-.PHONY: apk debug install gateway dev test clean help check-gateway icons mac ios ios-sim ios-prepare check-mac
+.PHONY: apk debug install gateway dev test clean help check-gateway icons mac ios ios-sim ios-prepare check-mac release
 
 check-gateway:
 	@test -n "$(GATEWAY)" || { echo "Нет сети, укажите адрес: make GATEWAY=http://<ip>:8787"; exit 1; }
@@ -93,6 +95,14 @@ test: app/node_modules
 	cd gateway && cargo test
 	cd app && pnpm build
 
+release:
+	@test "$$(git branch --show-current)" = master || { echo "Релиз делается из ветки master"; exit 1; }
+	@test -z "$$(git status --porcelain)" || { echo "Есть незакоммиченные изменения"; exit 1; }
+	@git fetch -q --tags origin
+	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse origin/master)" || { echo "Сначала git push (или git pull)"; exit 1; }
+	@gh secret list | grep -q '^ANDROID_KEYSTORE' || { echo "Нет ключа подписи: base64 -w0 $(KEYSTORE) | gh secret set ANDROID_KEYSTORE"; exit 1; }
+	@tag=v$(if $(V),$(V),$(NEXT)); git tag "$$tag" && git push -q origin "refs/tags/$$tag" && echo "Релиз $$tag собирается: $$(gh repo view --json url -q .url)/actions"
+
 clean:
 	rm -f mydoc.apk mydoc-debug.apk mydoc.dmg mydoc.ipa
 
@@ -106,5 +116,6 @@ help:
 	@echo "make gateway   запустить шлюз на :8787"
 	@echo "make dev       запустить desktop-версию"
 	@echo "make test      тесты шлюза и проверка фронтенда"
+	@echo "make release   выпустить версию на GitHub, свой номер: make release V=0.2.0"
 	@echo "make clean     удалить сборки из корня"
 	@echo "Адрес шлюза:   make GATEWAY=http://<ip>:8787"
