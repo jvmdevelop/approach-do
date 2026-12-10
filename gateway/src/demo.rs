@@ -1,0 +1,339 @@
+use std::{collections::HashMap, path::PathBuf, sync::{Arc, Mutex}, time::Duration};
+
+use axum::{
+    Json, Router,
+    body::Bytes,
+    extract::{Query, State},
+    http::{Method, Uri},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::{
+    auth::{hash_password, normalize_phone, unix_now},
+    config::Clinic,
+    mydoc::MyDocClient,
+    requests::{DAY, DAYS_AHEAD, almaty_midnight, free_slots, hm, is_sunday, iso_day, today},
+    store::{NewUser, Role, Store},
+};
+
+pub const CLINIC_ID: &str = "demo";
+pub const PASSWORD: &str = "demo1234";
+pub const DOCTORS: [&str; 3] = ["isaeva", "li", "tulegenov"];
+pub const PATIENT_PHONE: &str = "77010000001";
+
+const FIRST_PATIENT: u64 = 3001;
+const NEW_PATIENTS: u64 = 3100;
+const NEW_RECORDS: u64 = 4100;
+const HOUR: i64 = 3600;
+const SHIFTS: [(i64, i64); 2] = [(9 * HOUR, 13 * HOUR), (14 * HOUR, 18 * HOUR)];
+
+struct Service {
+    id: u64,
+    branch: u64,
+    category: u64,
+    name: &'static str,
+    cost: i64,
+    duration: i64,
+    doctor: u64,
+}
+
+const SERVICES: [Service; 6] = [
+    Service { id: 1001, branch: 1, category: 11, name: "Консультация терапевта", cost: 9500, duration: 1800, doctor: 2001 },
+    Service { id: 1002, branch: 1, category: 11, name: "Повторный приём терапевта", cost: 6000, duration: 1800, doctor: 2001 },
+    Service { id: 1003, branch: 1, category: 12, name: "УЗИ органов брюшной полости", cost: 11000, duration: 1800, doctor: 2003 },
+    Service { id: 1004, branch: 1, category: 12, name: "УЗИ щитовидной железы", cost: 7500, duration: 1800, doctor: 2003 },
+    Service { id: 1005, branch: 2, category: 13, name: "Консультация кардиолога", cost: 13000, duration: 1800, doctor: 2002 },
+    Service { id: 1006, branch: 2, category: 13, name: "ЭКГ с расшифровкой", cost: 5500, duration: 1800, doctor: 2002 },
+];
+
+const STAFF: [(u64, &str, &str, &str); 3] = [
+    (2001, DOCTORS[0], "Исаева Мадина Руслановна", "Терапевт"),
+    (2002, DOCTORS[1], "Ли Андрей Петрович", "Кардиолог"),
+    (2003, DOCTORS[2], "Тулегенов Арман Серикович", "Врач УЗИ"),
+];
+
+#[derive(Serialize, Deserialize, Default, Clone)]
+struct Saved {
+    patients: Vec<Value>,
+    records: Vec<Value>,
+    cancelled: Vec<u64>,
+}
+
+struct Demo {
+    path: PathBuf,
+    saved: Mutex<Saved>,
+}
+
+type Reply = Result<Value, &'static str>;
+
+pub async fn start(name: &str, path: PathBuf) -> Result<(Clinic, MyDocClient), String> {
+    let saved = match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Saved::default(),
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    let router = Router::new().fallback(handle).with_state(Arc::new(Demo { path, saved: Mutex::new(saved) }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|e| e.to_string())?;
+    let address = listener.local_addr().map_err(|e| e.to_string())?;
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    let client = MyDocClient::with_interval(&format!("http://{address}"), "demo", Duration::ZERO).map_err(|e| e.to_string())?;
+    Ok((Clinic { id: CLINIC_ID.to_owned(), name: name.to_owned() }, client))
+}
+
+pub fn seed_users(store: &Store) -> rusqlite::Result<()> {
+    let seed = |role, login: &str, person_id, name: &str, branch_id| {
+        if store.find_user(CLINIC_ID, role, login)?.is_none() {
+            store.insert_user(NewUser { clinic: CLINIC_ID, role, login, person_id, name, branch_id, password_hash: &hash_password(PASSWORD) })?;
+        }
+        Ok::<_, rusqlite::Error>(())
+    };
+    for (id, login, name, _) in STAFF {
+        seed(Role::Doctor, login, id, name, None)?;
+    }
+    seed(Role::Patient, PATIENT_PHONE, FIRST_PATIENT, "Нурланова Алия Ержановна", Some(1))
+}
+
+async fn handle(State(demo): State<Arc<Demo>>, method: Method, uri: Uri, Query(q): Query<HashMap<String, String>>, body: Bytes) -> Json<Value> {
+    let path = uri.path().trim_matches('/');
+    let reply = match (method.as_str(), path.split_once('/')) {
+        ("GET", None) => Ok(demo.read(path, &q)),
+        ("POST", None) if path == "appointments" => serde_json::from_slice(&body).map_err(|_| "Неверный запрос").and_then(|body| demo.book(&body)),
+        ("DELETE", Some(("appointments", id))) => demo.cancel(id.parse().unwrap_or(0), &q),
+        _ => Err("Ресурс не найден"),
+    };
+    Json(match reply {
+        Ok(data) => json!({ "IsSuccess": true, "Error": null, "Data": data, "Pagination": null }),
+        Err(error) => json!({ "IsSuccess": false, "Error": error, "Data": null, "Pagination": null }),
+    })
+}
+
+fn text(value: &Value) -> String {
+    value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string())
+}
+
+fn select(items: Vec<Value>, q: &HashMap<String, String>, keys: &[&str]) -> Value {
+    items.into_iter().filter(|item| keys.iter().all(|key| q.get(*key).is_none_or(|wanted| text(&item[*key]) == *wanted))).collect()
+}
+
+fn detail(service: &Service, index: usize) -> Value {
+    json!({ "detail_id": index + 1, "service_id": service.id, "cost": service.cost, "serv_cost": service.cost, "duration": service.duration, "detail_status": 1 })
+}
+
+fn chosen(ids: &str) -> Vec<&'static Service> {
+    ids.split(',').filter_map(|id| SERVICES.iter().find(|s| s.id.to_string() == id)).collect()
+}
+
+fn seed_records() -> Vec<Value> {
+    let day = today();
+    let record = |id: u64, patient: u64, service: &Service, day: i64, from: i64, status: u8| {
+        json!({
+            "id": id, "patient_id": patient, "branch_id": service.branch, "master_id": service.doctor, "day": day, "timefrom": from,
+            "timeto": from + service.duration, "comment": null, "status": status, "rec_status": 1, "details": [detail(service, 0)],
+        })
+    };
+    let soon = if is_sunday(day + 2 * DAY) { day + 3 * DAY } else { day + 2 * DAY };
+    vec![
+        record(4001, FIRST_PATIENT, &SERVICES[1], soon, 10 * HOUR, 4),
+        record(4002, FIRST_PATIENT, &SERVICES[0], day - 14 * DAY, 11 * HOUR, 2),
+        record(4003, FIRST_PATIENT, &SERVICES[0], day, 15 * HOUR, 4),
+        record(4004, FIRST_PATIENT + 1, &SERVICES[0], day, 12 * HOUR, 1),
+        record(4005, FIRST_PATIENT + 1, &SERVICES[4], day, 11 * HOUR, 1),
+    ]
+}
+
+impl Demo {
+    fn records(&self) -> Vec<Value> {
+        let saved = self.saved.lock().expect("demo lock");
+        let mut records = seed_records();
+        records.extend(saved.records.iter().cloned());
+        for record in &mut records {
+            if saved.cancelled.contains(&record["id"].as_u64().unwrap_or(0)) {
+                record["rec_status"] = json!(0);
+            }
+        }
+        records
+    }
+
+    fn patients(&self) -> Vec<Value> {
+        let patient = |id: u64, fio: &str, dob: &str, sex: u8, phone: &str, iin: &str| {
+            json!({ "id": id, "branch_id": 1, "fio": fio, "dob": dob, "sex": sex, "phone": phone, "iin": iin, "online_access": 1 })
+        };
+        let mut patients = vec![
+            patient(FIRST_PATIENT, "Нурланова Алия Ержановна", "12.03.1990", 0, PATIENT_PHONE, "900312400015"),
+            patient(FIRST_PATIENT + 1, "Оспанов Тимур Канатович", "21.07.1985", 1, "77010000002", "850721300028"),
+        ];
+        patients.extend(self.saved.lock().expect("demo lock").patients.iter().cloned());
+        patients
+    }
+
+    fn read(&self, path: &str, q: &HashMap<String, String>) -> Value {
+        let get = |key: &str| q.get(key).map(String::as_str).unwrap_or_default();
+        let branch = || get("branch_id").parse::<u64>().unwrap_or(0);
+        match path {
+            "branches" => json!([
+                { "id": 1, "name": "Дария, Кабанбай батыра 15", "short_name": "Кабанбай батыра 15", "director": null, "bin": null },
+                { "id": 2, "name": "Дария, Мангилик Ел 20", "short_name": "Мангилик Ел 20", "director": null, "bin": null },
+            ]),
+            "countries" => json!([{ "id": 1, "code": "KZ", "name": "Казахстан", "prefix": "7" }]),
+            "patientsources" => json!([{ "id": 1, "name": "Мобильное приложение" }]),
+            "servicecategories" => json!([
+                { "id": 11, "branch_id": 1, "name": "Терапия" }, { "id": 12, "branch_id": 1, "name": "УЗИ" }, { "id": 13, "branch_id": 2, "name": "Кардиология" },
+            ]),
+            "services" => select(SERVICES.iter().map(|s| json!({ "id": s.id, "branch_id": s.branch, "cat_id": s.category, "name": s.name, "cost": s.cost, "duration": s.duration, "status": 1, "isonline": 1 })).collect(), q, &["branch_id"]),
+            "users" => select(STAFF.iter().map(|(id, login, name, _)| json!({ "id": id, "username": login, "fullname": name })).collect(), q, &["id", "username"]),
+            "positions" => STAFF.iter().map(|(id, _, _, position)| json!({ "id": id, "name": position })).collect(),
+            "userpositions" => STAFF.iter().map(|(id, ..)| json!({ "user_id": id, "pos_id": id })).collect(),
+            "patients" => select(self.patients(), q, &["id", "iin", "phone", "fio"]),
+            "journal" => {
+                let mut q = q.clone();
+                if let Some(day) = q.get_mut("day").filter(|day| day.len() == 10 && day.contains('-')) {
+                    *day = almaty_midnight(day).to_string();
+                }
+                select(self.records(), &q, &["id", "patient_id", "master_id", "branch_id", "day", "rec_status"])
+            }
+            "worktime" => {
+                let day = get("day").parse().unwrap_or(0);
+                let doctor = get("doc_id").parse::<u64>().unwrap_or(0);
+                match SERVICES.iter().find(|s| s.doctor == doctor).filter(|_| !is_sunday(day)) {
+                    Some(service) => SHIFTS.iter().enumerate().map(|(i, (from, to))| json!({ "id": i + 1, "branch_id": service.branch, "day": day, "time_from": from, "time_to": to, "doc_id": doctor, "user_id": 0 })).collect(),
+                    None => json!([]),
+                }
+            }
+            "patientseeing" => select(vec![json!({
+                "id": 5001, "patient_id": FIRST_PATIENT, "user_id": 2001, "create_date": today() - 14 * DAY + 11 * HOUR + 1500, "status": 1, "branch_id": 1,
+                "details": [
+                    { "detail_id": 1, "group_num": 1, "group_name": "Жалобы", "data": "Першение в горле, слабость в течение трёх дней." },
+                    { "detail_id": 2, "group_num": 2, "group_name": "Заключение", "data": "Острый фарингит." },
+                    { "detail_id": 3, "group_num": 3, "group_name": "Рекомендации", "data": "Тёплое питьё, полоскание горла. Повторный приём при ухудшении." },
+                ],
+            })], q, &["id", "patient_id"]),
+            "journalpayments" => select(vec![json!({
+                "id": 6001, "operation_type": "income", "record_id": 4002, "client_id": FIRST_PATIENT, "money": "9500.00", "status": 1,
+                "date": today() - 14 * DAY + 11 * HOUR, "check_id": null, "branch_id": 1,
+            })], q, &["client_id"]),
+            "bookingservices" => {
+                let services: Vec<Value> = SERVICES.iter().filter(|s| s.branch == branch()).map(|s| json!({
+                    "id": s.id, "cat_id": s.category, "branch_id": s.branch, "name": s.name, "cost": s.cost, "minCost": s.cost, "maxCost": s.cost,
+                    "duration": s.duration, "slots_count": 1, "first_date": null,
+                })).collect();
+                json!({ "categories": select(self.read("servicecategories", q).as_array().cloned().unwrap_or_default(), q, &["branch_id"]), "services": services })
+            }
+            "bookingstaff" => {
+                let services = chosen(get("service_ids"));
+                STAFF.iter()
+                    .filter(|(id, ..)| !services.is_empty() && services.iter().all(|s| s.doctor == *id && s.branch == branch()))
+                    .map(|(id, _, name, position)| json!({
+                        "id": id, "fullname": name, "position": position, "photo": null, "reviews_count": 0, "rating": null,
+                        "duration": services.iter().map(|s| s.duration).sum::<i64>(), "cost": services.iter().map(|s| s.cost).sum::<i64>(),
+                    }))
+                    .collect()
+            }
+            "bookingavailability" => self.availability(&chosen(get("service_ids")), get("staff_id").parse().unwrap_or(0), get("datetime")),
+            _ => json!([]),
+        }
+    }
+
+    fn free(&self, records: &[Value], doctor: u64, day: i64, duration: i64) -> Vec<(i64, i64)> {
+        let busy: Vec<(i64, i64)> = records
+            .iter()
+            .filter(|r| r["master_id"] == json!(doctor) && r["day"] == json!(day) && r["rec_status"] == json!(1))
+            .filter_map(|r| Some((r["timefrom"].as_i64()?, r["timeto"].as_i64()?)))
+            .collect();
+        let earliest = if day == today() { unix_now() - day } else { 0 };
+        let in_range = (today()..today() + DAYS_AHEAD * DAY).contains(&day);
+        if !in_range || is_sunday(day) || duration <= 0 { Vec::new() } else { free_slots(&SHIFTS, &busy, duration, earliest) }
+    }
+
+    fn availability(&self, services: &[&Service], doctor: u64, date: &str) -> Value {
+        let duration = if services.iter().all(|s| s.doctor == doctor) { services.iter().map(|s| s.duration).sum() } else { 0 };
+        let records = self.records();
+        let days: Vec<(i64, Vec<(i64, i64)>)> = (0..DAYS_AHEAD)
+            .map(|i| today() + i * DAY)
+            .map(|day| (day, self.free(&records, doctor, day, duration)))
+            .filter(|(_, free)| !free.is_empty())
+            .collect();
+        let wanted = if date.len() >= 10 { Some(almaty_midnight(date)) } else { days.first().map(|(day, _)| *day) };
+        let free = days.iter().find(|(day, _)| Some(*day) == wanted).map(|(_, free)| free.clone()).unwrap_or_default();
+        json!({
+            "date": wanted.map(iso_day), "date_ts": wanted, "master_id": doctor, "service_ids": services.iter().map(|s| s.id).collect::<Vec<_>>(), "min_duration": duration,
+            "slots": free.iter().map(|(from, to)| json!({ "from": from, "to": to, "from_time": hm(*from), "to_time": hm(*to) })).collect::<Vec<_>>(),
+            "available_dates": days.iter().map(|(day, _)| iso_day(*day)).collect::<Vec<_>>(),
+        })
+    }
+
+    fn update<T>(&self, change: impl FnOnce(&mut Saved) -> Result<T, &'static str>) -> Result<T, &'static str> {
+        let mut saved = self.saved.lock().expect("demo lock");
+        let mut next = saved.clone();
+        let result = change(&mut next)?;
+        let temporary = self.path.with_extension("tmp");
+        std::fs::write(&temporary, json!(next).to_string())
+            .and_then(|()| std::fs::rename(&temporary, &self.path))
+            .map_err(|error| {
+                tracing::warn!(%error, "demo clinic was not saved");
+                "Не удалось сохранить"
+            })?;
+        *saved = next;
+        Ok(result)
+    }
+
+    fn book(&self, body: &Value) -> Reply {
+        const TAKEN: &str = "Выбранное время уже занято";
+        let (Some(doctor), Some(branch), Some(ids), Some(date), Some(time)) =
+            (body["master_id"].as_u64(), body["branch_id"].as_u64(), body["service_ids"].as_str(), body["day"].as_str(), body["time_from"].as_str())
+        else {
+            return Err("Неверный запрос");
+        };
+        let services = chosen(ids);
+        if services.is_empty() || services.iter().any(|s| s.doctor != doctor || s.branch != branch) {
+            return Err("Врач не оказывает эту услугу");
+        }
+        let day = almaty_midnight(date);
+        let duration: i64 = services.iter().map(|s| s.duration).sum();
+        let (from, to) = self.free(&self.records(), doctor, day, duration).into_iter().find(|(from, _)| hm(*from) == time).ok_or(TAKEN)?;
+        let known = match body["cl_id"].as_u64() {
+            Some(id) => Some(id),
+            None => self.patients().iter().find(|p| p["iin"] == body["cl_iin"]).and_then(|p| p["id"].as_u64()),
+        };
+        self.update(|saved| {
+            let overlaps = saved.records.iter().any(|r| {
+                r["master_id"] == json!(doctor) && r["day"] == json!(day) && !saved.cancelled.contains(&r["id"].as_u64().unwrap_or(0))
+                    && r["timefrom"].as_i64() < Some(to) && r["timeto"].as_i64() > Some(from)
+            });
+            if overlaps {
+                return Err(TAKEN);
+            }
+            let patient = known.unwrap_or_else(|| {
+                let id = NEW_PATIENTS + saved.patients.len() as u64;
+                let phone = body["cl_phone"].as_str().and_then(normalize_phone);
+                saved.patients.push(json!({
+                    "id": id, "branch_id": branch, "fio": body["cl_name"], "dob": body["cl_dob"], "sex": text(&body["cl_sex"]).parse::<u8>().unwrap_or(0),
+                    "phone": phone, "iin": body["cl_iin"], "online_access": 1,
+                }));
+                id
+            });
+            let id = NEW_RECORDS + saved.records.len() as u64;
+            saved.records.push(json!({
+                "id": id, "patient_id": patient, "branch_id": branch, "master_id": doctor, "day": day, "timefrom": from, "timeto": to, "comment": null,
+                "status": 1, "rec_status": 1, "details": services.iter().enumerate().map(|(i, s)| detail(s, i)).collect::<Vec<_>>(),
+            }));
+            Ok(json!({
+                "id": id, "day": date, "time_from": hm(from), "time_to": hm(to), "master_id": doctor, "patient_id": patient, "is_new_patient": known.is_none(),
+                "total_cost": services.iter().map(|s| s.cost).sum::<i64>(), "duration": duration,
+            }))
+        })
+    }
+
+    fn cancel(&self, id: u64, q: &HashMap<String, String>) -> Reply {
+        if !self.records().iter().any(|r| r["id"] == json!(id)) {
+            return Err("Запись не найдена");
+        }
+        self.update(|saved| {
+            if !saved.cancelled.contains(&id) {
+                saved.cancelled.push(id);
+            }
+            Ok(())
+        })?;
+        Ok(json!({ "id": id, "status": 0, "calling_res": null, "comment": q.get("comment"), "cancelled_at": unix_now().to_string() }))
+    }
+}

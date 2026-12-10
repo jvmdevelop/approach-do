@@ -11,8 +11,9 @@ use serde_json::{Value, json};
 use crate::{
     auth::{self, SESSION_TTL},
     error::{AppError, AppResult},
+    requests::{self, Booking, almaty_midnight},
     state::{AppState, CurrentUser, SessionUser, query},
-    store::{NewUser, Role, User},
+    store::{NewPatient, NewUser, Role, Section, User, is_local},
 };
 
 const MIN: Duration = Duration::from_secs(60);
@@ -41,6 +42,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/doctor/patients/{id}", get(doctor_patient))
         .route("/api/doctor/patients/{id}/visits", get(doctor_patient_visits))
         .route("/api/doctor/patients/{id}/seeings", get(doctor_patient_seeings))
+        .route("/api/doctor/patients/{id}/protocols", post(create_protocol))
+        .route("/api/doctor/protocols/{id}", post(update_protocol))
         .with_state(state)
 }
 
@@ -56,17 +59,6 @@ fn is_time(value: &str) -> bool {
 
 fn is_id_list(value: &str) -> bool {
     !value.is_empty() && value.split(',').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit()))
-}
-
-fn almaty_midnight(date: &str) -> i64 {
-    let (y, m, d) = (date[0..4].parse::<i64>().unwrap_or(1970), date[5..7].parse::<i64>().unwrap_or(1), date[8..10].parse::<i64>().unwrap_or(1));
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (m + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    (era * 146097 + doe - 719468) * 86400 - 5 * 3600
 }
 
 fn first(value: Value) -> Option<Value> {
@@ -169,14 +161,37 @@ async fn register(State(state): State<AppState>, Json(body): Json<RegisterBody>)
         return Err(AppError::Conflict("account_exists"));
     }
     let existing = state.fresh(&body.clinic, "patients", query([("iin", body.iin.clone()), ("limit", "1".into())])).await?;
-    if let Some(patient) = first(existing) {
+    let existing = first(existing);
+    if let Some(patient) = &existing {
         let known = auth::normalize_phone(patient["phone"].as_str().unwrap_or_default());
         if known.as_deref() != Some(phone.as_str()) {
             return Err(AppError::Conflict("patient_phone_mismatch"));
         }
     }
-    let (country_id, source) = state.appointment_defaults(&body.clinic).await?;
     let dob = format!("{}.{}.{}", &body.dob[8..10], &body.dob[5..7], &body.dob[0..4]);
+    if requests::online_booking(&state, &body.clinic, body.branch_id).await?.is_none() {
+        let booking = Booking { clinic: &body.clinic, branch_id: body.branch_id, master_id: body.master_id, service_ids: &body.service_ids, day: &body.day, time_from: &body.time_from };
+        let checked = requests::check(&state, &booking).await?;
+        let known = existing.as_ref().map(|patient| patient["id"].as_u64().ok_or(AppError::Internal("patient without id".into()))).transpose()?;
+        let patient_id = match known {
+            Some(id) => id,
+            None => state
+                .store
+                .insert_patient(NewPatient { clinic: &body.clinic, branch_id: body.branch_id, fio: &fio, dob: &dob, sex: body.sex, phone: &phone, iin: &body.iin })?
+                .ok_or(AppError::Conflict("patient_phone_mismatch"))?,
+        };
+        let created = match requests::save(&state, &booking, &checked, patient_id, known.is_none()) {
+            Ok(created) => created,
+            Err(error) => {
+                if known.is_none() {
+                    state.store.delete_patient(patient_id)?;
+                }
+                return Err(error);
+            }
+        };
+        return open_account(&state, &body, &phone, &fio, created).await;
+    }
+    let (country_id, source) = state.appointment_defaults(&body.clinic).await?;
     let created = state
         .client(&body.clinic)?
         .post(
@@ -190,15 +205,19 @@ async fn register(State(state): State<AppState>, Json(body): Json<RegisterBody>)
         )
         .await?;
     state.invalidate(&body.clinic, &["journal", "bookingavailability", "bookingservices", "bookingstaff"]);
+    open_account(&state, &body, &phone, &fio, created).await
+}
+
+async fn open_account(state: &AppState, body: &RegisterBody, phone: &str, fio: &str, created: Value) -> AppResult<Json<Value>> {
     let person_id = created["patient_id"].as_u64().ok_or(AppError::Internal("appointment without patient_id".into()))?;
     let password = auth::generate_password();
     let hash = {
         let password = password.clone();
         tokio::task::spawn_blocking(move || auth::hash_password(&password)).await.map_err(|e| AppError::Internal(e.to_string()))?
     };
-    let id = state.store.insert_user(NewUser { clinic: &body.clinic, role: Role::Patient, login: &phone, person_id, name: &fio, branch_id: Some(body.branch_id), password_hash: &hash })?;
-    let user = state.store.find_user(&body.clinic, Role::Patient, &phone)?.filter(|u| u.id == id).ok_or(AppError::Internal("user insert".into()))?;
-    let mut session = start_session(&state, &user)?;
+    let id = state.store.insert_user(NewUser { clinic: &body.clinic, role: Role::Patient, login: phone, person_id, name: fio, branch_id: Some(body.branch_id), password_hash: &hash })?;
+    let user = state.store.find_user(&body.clinic, Role::Patient, phone)?.filter(|u| u.id == id).ok_or(AppError::Internal("user insert".into()))?;
+    let mut session = start_session(state, &user)?;
     session["password"] = json!(password);
     session["appointment"] = created;
     Ok(Json(session))
@@ -228,12 +247,18 @@ async fn public_branches(State(state): State<AppState>, Path(clinic): Path<Strin
 }
 
 async fn public_services(State(state): State<AppState>, Path(clinic): Path<String>, QueryParams(q): QueryParams<BranchQuery>) -> AppResult<Json<Value>> {
-    Ok(Json(state.cached(&clinic, "bookingservices", query([("branch_id", q.branch_id.to_string())]), MIN * 2).await?))
+    Ok(Json(match requests::online_booking(&state, &clinic, q.branch_id).await? {
+        Some(data) => data,
+        None => requests::catalog(&state, &clinic, q.branch_id).await?,
+    }))
 }
 
 async fn public_staff(State(state): State<AppState>, Path(clinic): Path<String>, QueryParams(q): QueryParams<StaffQuery>) -> AppResult<Json<Value>> {
     if !is_id_list(&q.service_ids) {
         return Err(AppError::BadRequest("invalid_services"));
+    }
+    if requests::online_booking(&state, &clinic, q.branch_id).await?.is_none() {
+        return Ok(Json(requests::staff(&state, &clinic, q.branch_id, &q.service_ids).await?));
     }
     Ok(Json(state.cached(&clinic, "bookingstaff", query([("branch_id", q.branch_id.to_string()), ("service_ids", q.service_ids)]), MIN * 2).await?))
 }
@@ -242,6 +267,9 @@ async fn public_slots(State(state): State<AppState>, Path(clinic): Path<String>,
     let date = q.date.unwrap_or_default();
     if !is_id_list(&q.service_ids) || (!date.is_empty() && !is_date(&date)) {
         return Err(AppError::BadRequest("invalid_slots_query"));
+    }
+    if requests::online_booking(&state, &clinic, q.branch_id).await?.is_none() {
+        return Ok(Json(requests::slots(&state, &clinic, q.branch_id, &q.service_ids, q.staff_id, &date).await?));
     }
     let params = query([("branch_id", q.branch_id.to_string()), ("service_ids", q.service_ids), ("staff_id", q.staff_id.to_string()), ("datetime", date)]);
     Ok(Json(state.cached(&clinic, "bookingavailability", params, Duration::from_secs(20)).await?))
@@ -259,15 +287,26 @@ async fn dir_staff(State(state): State<AppState>, current: CurrentUser) -> AppRe
 
 async fn patient_list(state: &AppState, current: &CurrentUser, path: &'static str, key: &str, ttl: Duration) -> AppResult<Json<Value>> {
     let user = current.require(Role::Patient)?;
-    Ok(Json(state.cached(&user.clinic, path, query([(key, user.person_id.to_string()), ("limit", "100".into())]), ttl).await?))
+    if is_local(user.person_id) {
+        return Ok(Json(json!([])));
+    }
+    Ok(Json(state.cached_all(&user.clinic, path, query([(key, user.person_id.to_string()), ("limit", "100".into())]), ttl).await?))
 }
 
 async fn my_visits(State(state): State<AppState>, current: CurrentUser) -> AppResult<Json<Value>> {
-    patient_list(&state, &current, "journal", "patient_id", Duration::from_secs(30)).await
+    let Json(mut visits) = patient_list(&state, &current, "journal", "patient_id", Duration::from_secs(30)).await?;
+    if let Some(list) = visits.as_array_mut() {
+        list.extend(state.store.patient_requests(&current.user.clinic, current.user.person_id)?);
+    }
+    Ok(Json(visits))
 }
 
 async fn my_seeings(State(state): State<AppState>, current: CurrentUser) -> AppResult<Json<Value>> {
-    patient_list(&state, &current, "patient-seeing", "patient_id", MIN).await
+    let Json(mut seeings) = patient_list(&state, &current, "patientseeing", "patient_id", MIN).await?;
+    if let Some(list) = seeings.as_array_mut() {
+        list.extend(state.store.protocols(&current.user.clinic, current.user.person_id)?);
+    }
+    Ok(Json(seeings))
 }
 
 async fn my_payments(State(state): State<AppState>, current: CurrentUser) -> AppResult<Json<Value>> {
@@ -292,6 +331,11 @@ async fn book(State(state): State<AppState>, current: CurrentUser, Json(body): J
     if !is_date(&body.day) || !is_time(&body.time_from) || !is_id_list(&body.service_ids) {
         return Err(AppError::BadRequest("invalid_booking"));
     }
+    if is_local(user.person_id) || requests::online_booking(&state, &user.clinic, body.branch_id).await?.is_none() {
+        let booking = Booking { clinic: &user.clinic, branch_id: body.branch_id, master_id: body.master_id, service_ids: &body.service_ids, day: &body.day, time_from: &body.time_from };
+        let checked = requests::check(&state, &booking).await?;
+        return Ok(Json(requests::save(&state, &booking, &checked, user.person_id, false)?));
+    }
     let (country_id, source) = state.appointment_defaults(&user.clinic).await?;
     let created = state
         .client(&user.clinic)?
@@ -309,6 +353,12 @@ async fn book(State(state): State<AppState>, current: CurrentUser, Json(body): J
 
 async fn cancel(State(state): State<AppState>, current: CurrentUser, Path(id): Path<u64>) -> AppResult<Json<Value>> {
     let user = current.require(Role::Patient)?;
+    if is_local(id) {
+        if !state.store.cancel_request(&user.clinic, user.person_id, id)? {
+            return Err(AppError::NotFound);
+        }
+        return Ok(Json(json!({ "id": id, "status": 0, "calling_res": null, "comment": null, "cancelled_at": auth::unix_now().to_string() })));
+    }
     let record = first(state.fresh(&user.clinic, "journal", query([("id", id.to_string()), ("limit", "1".into())])).await?).ok_or(AppError::NotFound)?;
     if record["patient_id"].as_u64() != Some(user.person_id) {
         return Err(AppError::NotFound);
@@ -332,13 +382,22 @@ async fn schedule(State(state): State<AppState>, current: CurrentUser, QueryPara
         return Err(AppError::BadRequest("invalid_day"));
     }
     let me = user.person_id.to_string();
-    let records = state.cached(&user.clinic, "journal", query([("master_id", me.clone()), ("day", q.day.clone()), ("rec_status", "1".into()), ("limit", "100".into())]), Duration::from_secs(30)).await?;
-    let worktime = state.cached(&user.clinic, "worktime", query([("user_id", me), ("day", almaty_midnight(&q.day).to_string()), ("limit", "50".into())]), MIN * 5).await?;
+    let mut records = state.cached_all(&user.clinic, "journal", query([("master_id", me.clone()), ("day", q.day.clone()), ("rec_status", "1".into()), ("limit", "100".into())]), Duration::from_secs(30)).await?;
+    if let Some(list) = records.as_array_mut() {
+        list.extend(state.store.doctor_requests(&user.clinic, user.person_id, almaty_midnight(&q.day))?);
+    }
+    let worktime = state.cached(&user.clinic, "worktime", query([("doc_id", me), ("day", almaty_midnight(&q.day).to_string()), ("limit", "50".into())]), MIN * 5).await?;
     Ok(Json(json!({ "records": records, "worktime": worktime })))
 }
 
 async fn authorize_patient(state: &AppState, current: &CurrentUser, patient_id: u64) -> AppResult<String> {
     let user = current.require(Role::Doctor)?;
+    if state.store.has_request(&user.clinic, patient_id, user.person_id)? {
+        return Ok(user.clinic.clone());
+    }
+    if is_local(patient_id) {
+        return Err(AppError::Forbidden);
+    }
     let relation = state
         .cached(&user.clinic, "journal", query([("patient_id", patient_id.to_string()), ("master_id", user.person_id.to_string()), ("limit", "1".into())]), MIN * 5)
         .await?;
@@ -350,29 +409,68 @@ async fn authorize_patient(state: &AppState, current: &CurrentUser, patient_id: 
 
 async fn doctor_patient(State(state): State<AppState>, current: CurrentUser, Path(id): Path<u64>) -> AppResult<Json<Value>> {
     let clinic = authorize_patient(&state, &current, id).await?;
+    if is_local(id) {
+        return Ok(Json(state.store.patient(&clinic, id)?.ok_or(AppError::NotFound)?));
+    }
     let patient = first(state.cached(&clinic, "patients", query([("id", id.to_string()), ("limit", "1".into())]), MIN * 5).await?).ok_or(AppError::NotFound)?;
     Ok(Json(patient))
 }
 
 async fn doctor_patient_visits(State(state): State<AppState>, current: CurrentUser, Path(id): Path<u64>) -> AppResult<Json<Value>> {
     let clinic = authorize_patient(&state, &current, id).await?;
-    Ok(Json(state.cached(&clinic, "journal", query([("patient_id", id.to_string()), ("limit", "100".into())]), Duration::from_secs(30)).await?))
+    let mut visits = if is_local(id) {
+        json!([])
+    } else {
+        state.cached_all(&clinic, "journal", query([("patient_id", id.to_string()), ("limit", "100".into())]), Duration::from_secs(30)).await?
+    };
+    if let Some(list) = visits.as_array_mut() {
+        list.extend(state.store.patient_requests(&clinic, id)?);
+    }
+    Ok(Json(visits))
 }
 
 async fn doctor_patient_seeings(State(state): State<AppState>, current: CurrentUser, Path(id): Path<u64>) -> AppResult<Json<Value>> {
     let clinic = authorize_patient(&state, &current, id).await?;
-    Ok(Json(state.cached(&clinic, "patient-seeing", query([("patient_id", id.to_string()), ("limit", "50".into())]), MIN).await?))
+    let mut seeings = if is_local(id) {
+        json!([])
+    } else {
+        state.cached_all(&clinic, "patientseeing", query([("patient_id", id.to_string()), ("limit", "50".into())]), MIN).await?
+    };
+    if let Some(list) = seeings.as_array_mut() {
+        list.extend(state.store.protocols(&clinic, id)?);
+    }
+    Ok(Json(seeings))
+}
+
+#[derive(Deserialize)]
+struct ProtocolBody {
+    sections: Vec<Section>,
+}
+
+fn filled_sections(body: ProtocolBody) -> AppResult<Vec<Section>> {
+    let sections: Vec<Section> = body
+        .sections
+        .into_iter()
+        .map(|s| Section { name: s.name.trim().to_owned(), text: s.text.trim().to_owned() })
+        .filter(|s| !s.text.is_empty())
+        .collect();
+    let valid = (1..=20).contains(&sections.len()) && sections.iter().all(|s| !s.name.is_empty() && s.name.chars().count() <= 100 && s.text.chars().count() <= 5000);
+    if valid { Ok(sections) } else { Err(AppError::BadRequest("invalid_protocol")) }
+}
+
+async fn create_protocol(State(state): State<AppState>, current: CurrentUser, Path(id): Path<u64>, Json(body): Json<ProtocolBody>) -> AppResult<Json<Value>> {
+    let clinic = authorize_patient(&state, &current, id).await?;
+    Ok(Json(state.store.insert_protocol(&clinic, id, current.user.person_id, &filled_sections(body)?)?))
+}
+
+async fn update_protocol(State(state): State<AppState>, current: CurrentUser, Path(id): Path<u64>, Json(body): Json<ProtocolBody>) -> AppResult<Json<Value>> {
+    let user = current.require(Role::Doctor)?;
+    Ok(Json(state.store.update_protocol(&user.clinic, id, user.person_id, &filled_sections(body)?)?.ok_or(AppError::NotFound)?))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn computes_almaty_midnight() {
-        assert_eq!(almaty_midnight("2026-12-10"), 1796842800);
-        assert_eq!(almaty_midnight("1970-01-02"), 86400 - 5 * 3600);
-    }
 
     #[test]
     fn validates_inputs() {

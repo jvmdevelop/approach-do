@@ -1,7 +1,7 @@
 import { request } from "./transport";
 import type {
   AppointmentRequest, AuthResult, Availability, BookingServices, BookingStaff, Branch, CancelledAppointment, Clinic,
-  ClinicId, CreatedAppointment, JournalRecord, Patient, Payment, PaymentCheck, RegisterRequest, RegisterResult, Role,
+  ClinicId, CreatedAppointment, JournalRecord, Patient, Payment, PaymentCheck, ProtocolSection, RegisterRequest, RegisterResult, Role,
   Schedule, Seeing, Service, SessionUser, StaffName,
 } from "./types";
 
@@ -41,4 +41,6 @@ export const api = {
   patient: (id: number) => request<Patient>("GET", `/api/doctor/patients/${id}`),
   patientVisits: (id: number) => request<JournalRecord[]>("GET", `/api/doctor/patients/${id}/visits`),
   patientSeeings: (id: number) => request<Seeing[]>("GET", `/api/doctor/patients/${id}/seeings`),
+  createProtocol: (patientId: number, sections: ProtocolSection[]) => request<Seeing>("POST", `/api/doctor/patients/${patientId}/protocols`, { sections }),
+  updateProtocol: (id: number, sections: ProtocolSection[]) => request<Seeing>("POST", `/api/doctor/protocols/${id}`, { sections }),
 };

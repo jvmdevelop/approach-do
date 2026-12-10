@@ -1,4 +1,5 @@
-import { Alert, Avatar, Box, Button, Card, IconButton, Stack, Tooltip, Typography } from "@mui/material";
+import { useState } from "react";
+import { Alert, Avatar, Box, Button, Card, IconButton, Stack, Typography } from "@mui/material";
 import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
 import NoteAddOutlinedIcon from "@mui/icons-material/NoteAddOutlined";
 import { useTranslation } from "react-i18next";
@@ -9,12 +10,15 @@ import { EmptyState, ErrorState, LoadingList, SectionTitle, Spinner } from "../.
 import { useActiveSession } from "../../../entities/session/model/session";
 import { usePatient, useServiceNames, useStaffNames } from "../../../entities/clinic/model/directory";
 import { VisitCard } from "../../../entities/visit/ui/VisitCard";
+import { ProtocolEditor } from "../../../features/protocol/ui/ProtocolEditor";
+import type { Seeing } from "../../../shared/api/types";
 import { SeeingCard } from "../../../entities/seeing/ui/SeeingCard";
 
 export function PatientCardPage({ patientId, onBack }: { patientId: number; onBack: () => void }) {
   const { t, i18n } = useTranslation();
   const { session } = useActiveSession();
   const clinic = session.clinic.id;
+  const [editing, setEditing] = useState<Seeing | "new" | null>(null);
   const patient = usePatient(clinic, patientId);
   const journal = useResource(`${clinic}:journal:patient:${patientId}`, () => api.patientVisits(patientId));
   const seeings = useResource(`${clinic}:seeings:patient:${patientId}`, () => api.patientSeeings(patientId));
@@ -22,6 +26,7 @@ export function PatientCardPage({ patientId, onBack }: { patientId: number; onBa
   const services = useServiceNames(clinic, patient.data?.branch_id ?? session.branchId);
 
   return <>
+    {editing && patient.data && <ProtocolEditor patientId={patientId} patientName={patient.data.fio} seeing={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); seeings.reload(); }} />}
     <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 1 }}>
       <IconButton edge="start" onClick={onBack} aria-label={t("common.back")}><ArrowBackRoundedIcon /></IconButton>
       <Typography sx={{ fontWeight: 700 }}>{t("doctor.card")}</Typography>
@@ -44,20 +49,21 @@ export function PatientCardPage({ patientId, onBack }: { patientId: number; onBa
         </Box>
       </Card>}
 
-    <SectionTitle aside={<Tooltip title={t("doctor.protocolUnavailable")}><span><Button size="small" startIcon={<NoteAddOutlinedIcon />} disabled>{t("doctor.newProtocol")}</Button></span></Tooltip>}>
+    <SectionTitle aside={<Button size="small" startIcon={<NoteAddOutlinedIcon />} disabled={!patient.data} onClick={() => setEditing("new")}>{t("doctor.newProtocol")}</Button>}>
       {t("doctor.seeings")}
     </SectionTitle>
     <Alert severity="info" variant="outlined" sx={{ mb: 1.5, borderRadius: 2, "& .MuiAlert-message": { fontSize: 13 } }}>{t("doctor.protocolUnavailable")}</Alert>
     {seeings.error && !seeings.data ? <ErrorState error={seeings.error} onRetry={seeings.reload} />
       : !seeings.data ? <LoadingList rows={1} />
       : seeings.data.length === 0 ? <EmptyState text={t("seeings.none")} />
-      : <Stack spacing={1.25}>{[...seeings.data].sort((a, b) => b.create_date - a.create_date).map((seeing) => <SeeingCard key={seeing.id} seeing={seeing} author={staff.get(seeing.user_id)} />)}</Stack>}
+      : <Stack spacing={1.25}>{[...seeings.data].sort((a, b) => b.create_date - a.create_date).map((seeing) => <SeeingCard key={seeing.id} seeing={seeing} author={staff.get(seeing.user_id)}
+        action={seeing.local && seeing.user_id === session.personId ? <Button variant="outlined" onClick={() => setEditing(seeing)}>{t("protocol.edit")}</Button> : undefined} />)}</Stack>}
 
     <SectionTitle>{t("doctor.history")}</SectionTitle>
     {journal.error && !journal.data ? <ErrorState error={journal.error} onRetry={journal.reload} />
       : !journal.data ? <LoadingList rows={2} />
       : journal.data.length === 0 ? <EmptyState text={t("common.empty")} />
-      : <Stack spacing={1.25}>{[...journal.data].sort((a, b) => b.timefrom - a.timefrom).map((record) => <VisitCard key={record.id} record={record}
+      : <Stack spacing={1.25}>{[...journal.data].sort((a, b) => absoluteTime(b.day, b.timefrom) - absoluteTime(a.day, a.timefrom)).map((record) => <VisitCard key={record.id} record={record}
         title={record.details.map((d) => services.get(d.service_id)).filter(Boolean).join(", ") || `#${record.id}`}
         meta={[formatTime(absoluteTime(record.day, record.timefrom), i18n.language), shortName(staff.get(record.master_id) ?? "")].filter(Boolean).join(" · ")} />)}</Stack>}
   </>;

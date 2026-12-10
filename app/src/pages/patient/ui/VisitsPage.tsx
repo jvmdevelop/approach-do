@@ -56,8 +56,8 @@ export function VisitsPage({ onBook }: { onBook: () => void }) {
   if (!journal.data) return <>{header}<Box sx={{ mt: 2 }}><LoadingList rows={3} height={84} /></Box></>;
 
   const now = Date.now() / 1000;
-  const upcoming = journal.data.filter((r) => r.rec_status === 1 && absoluteTime(r.day, r.timeto) >= now).sort((a, b) => a.timefrom - b.timefrom);
-  const past = journal.data.filter((r) => !upcoming.includes(r)).sort((a, b) => b.timefrom - a.timefrom);
+  const upcoming = journal.data.filter((r) => r.rec_status === 1 && absoluteTime(r.day, r.timeto) >= now).sort((a, b) => absoluteTime(a.day, a.timefrom) - absoluteTime(b.day, b.timefrom));
+  const past = journal.data.filter((r) => !upcoming.includes(r)).sort((a, b) => absoluteTime(b.day, b.timefrom) - absoluteTime(a.day, a.timefrom));
   const [next, ...later] = upcoming;
 
   return <>

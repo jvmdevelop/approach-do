@@ -23,6 +23,16 @@ function hm(seconds: number) {
   return `${String(Math.floor(seconds / 3600)).padStart(2, "0")}:${String(Math.floor((seconds % 3600) / 60)).padStart(2, "0")}`;
 }
 
+function phpString(value: string) {
+  return `s:${new TextEncoder().encode(value).length}:"${value}";`;
+}
+
+function protocol(...fields: [label: string, type: string, options: string, value: string][]) {
+  const rows = fields.map(([label, type, options, value], i) =>
+    `i:${i};a:6:{${[label, type, options, "1778848890", "1,1", value].map((cell, j) => `i:${j};${phpString(cell)}`).join("")}}`);
+  return `a:${rows.length}:{${rows.join("")}}`;
+}
+
 type ClinicData = {
   clinic: Clinic;
   branches: Branch[];
@@ -59,21 +69,21 @@ function buildClinic(index: number, name: string, branchNames: string[], doctors
     services: i === 0 ? [base + 101] : i === 1 ? [base + 102, base + 101] : [base + 103, base + 104],
   }));
   const patients: Patient[] = [
-    { id: base + 501, branch_id: branches[0].id, fio: "Сейткали Айгерим Нурлановна", dob: "1992-04-11", sex: 0, phone: "+7 701 111 22 33", iin: "920411400123", online_access: 1 },
-    { id: base + 502, branch_id: branches[0].id, fio: "Петров Артём Сергеевич", dob: "1985-09-30", sex: 1, phone: "+7 702 444 55 66", iin: "850930300456", online_access: 1 },
+    { id: base + 501, branch_id: branches[0].id, fio: "Сейткали Айгерим Нурлановна", dob: "11.04.1992", sex: 0, phone: "+7 701 111 22 33", iin: "920411400123", online_access: 1 },
+    { id: base + 502, branch_id: branches[0].id, fio: "Петров Артём Сергеевич", dob: "30.09.1985", sex: 1, phone: "+7 702 444 55 66", iin: "850930300456", online_access: 1 },
   ];
   const journal: JournalRecord[] = [
-    { id: base + 701, patient_id: base + 501, day: today + DAY * 2, timefrom: today + DAY * 2 + 10 * 3600, timeto: today + DAY * 2 + 10.5 * 3600, comment: "Api", master_id: base + 201, status: 4, rec_status: 1, branch_id: branches[0].id, details: [{ detail_id: 1, service_id: base + 101, cost: 9000, serv_cost: 9000, duration: 1800, detail_status: 1 }] },
-    { id: base + 702, patient_id: base + 501, day: today - DAY * 20, timefrom: today - DAY * 20 + 15 * 3600, timeto: today - DAY * 20 + 15.33 * 3600, comment: null, master_id: base + 203, status: 2, rec_status: 1, branch_id: branches[0].id, details: [{ detail_id: 2, service_id: base + 103, cost: 8500, serv_cost: 8500, duration: 1200, detail_status: 1 }] },
-    { id: base + 703, patient_id: base + 502, day: today, timefrom: today + 11 * 3600, timeto: today + 11.5 * 3600, comment: null, master_id: base + 201, status: 1, rec_status: 1, branch_id: branches[0].id, details: [{ detail_id: 3, service_id: base + 101, cost: 9000, serv_cost: 9000, duration: 1800, detail_status: 1 }] },
-    { id: base + 704, patient_id: base + 501, day: today, timefrom: today + 14 * 3600, timeto: today + 14.5 * 3600, comment: null, master_id: base + 201, status: 4, rec_status: 1, branch_id: branches[0].id, details: [{ detail_id: 4, service_id: base + 101, cost: 9000, serv_cost: 9000, duration: 1800, detail_status: 1 }] },
+    { id: base + 701, patient_id: base + 501, day: today + DAY * 2, timefrom: 10 * 3600, timeto: 10.5 * 3600, comment: "Api", master_id: base + 201, status: 4, rec_status: 1, branch_id: branches[0].id, details: [{ detail_id: 1, service_id: base + 101, cost: 9000, serv_cost: 9000, duration: 1800, detail_status: 1 }] },
+    { id: base + 702, patient_id: base + 501, day: today - DAY * 20, timefrom: 15 * 3600, timeto: 15 * 3600 + 1200, comment: null, master_id: base + 203, status: 2, rec_status: 1, branch_id: branches[0].id, details: [{ detail_id: 2, service_id: base + 103, cost: 8500, serv_cost: 8500, duration: 1200, detail_status: 1 }] },
+    { id: base + 703, patient_id: base + 502, day: today, timefrom: 11 * 3600, timeto: 11.5 * 3600, comment: null, master_id: base + 201, status: 1, rec_status: 1, branch_id: branches[0].id, details: [{ detail_id: 3, service_id: base + 101, cost: 9000, serv_cost: 9000, duration: 1800, detail_status: 1 }] },
+    { id: base + 704, patient_id: base + 501, day: today, timefrom: 14 * 3600, timeto: 14.5 * 3600, comment: null, master_id: base + 201, status: 4, rec_status: 1, branch_id: branches[0].id, details: [{ detail_id: 4, service_id: base + 101, cost: 9000, serv_cost: 9000, duration: 1800, detail_status: 1 }] },
   ];
   const seeings: Seeing[] = [{
     id: base + 801, patient_id: base + 501, user_id: base + 203, create_date: today - DAY * 20 + 15.4 * 3600, status: 1, branch_id: branches[0].id,
     details: [
-      { detail_id: 1, group_num: 1, group_name: "Жалобы", data: "Тяжесть в правом подреберье после еды." },
-      { detail_id: 2, group_num: 2, group_name: "Заключение", data: "Эхо-признаки диффузных изменений печени. Желчный пузырь без конкрементов." },
-      { detail_id: 3, group_num: 3, group_name: "Рекомендации", data: "Консультация гастроэнтеролога. Контроль УЗИ через 6 месяцев." },
+      { detail_id: 1, group_num: 1, group_name: "Жалобы", data: protocol(["Жалобы ", "textarea", "", "<p>Тяжесть в правом подреберье после еды.</p>"]) },
+      { detail_id: 2, group_num: 2, group_name: "Заключение", data: protocol(["Толщина правой доли ", "numbers", "мм", "142"], ["Контуры ", "select2", "ровные|неровные", "ровные"], [" ", "textarea", "", "<p>Эхо-признаки диффузных изменений печени.</p><p>Желчный пузырь без конкрементов.</p>"]) },
+      { detail_id: 3, group_num: 3, group_name: "Рекомендации", data: protocol([" ", "textarea", "", "<ul><li>Консультация гастроэнтеролога</li><li>Контроль УЗИ через 6 месяцев</li></ul>"]) },
     ],
   }];
   const payments: Payment[] = [{ id: base + 901, operation_type: "income", record_id: base + 702, client_id: base + 501, money: "8500.00", status: 1, date: today - DAY * 20, check_id: base + 951, branch_id: branches[0].id }];
@@ -113,7 +123,7 @@ function normalizePhone(value: string) {
 }
 
 function workingSlots(clinic: ClinicData, staffId: number, day: number, duration: number) {
-  const busy = clinic.journal.filter((r) => r.master_id === staffId && r.rec_status === 1 && r.day === day).map((r) => [r.timefrom - day, r.timeto - day]);
+  const busy = clinic.journal.filter((r) => r.master_id === staffId && r.rec_status === 1 && r.day === day).map((r) => [r.timefrom, r.timeto]);
   const slots = [];
   for (let from = 9 * 3600; from + duration <= 18 * 3600; from += 1800) {
     const to = from + duration;
@@ -158,7 +168,7 @@ function booking(clinic: ClinicData, body: Record<string, unknown>, patientId: n
   const from = h * 3600 + m * 60;
   if (!workingSlots(clinic, masterId, day, duration).some((s) => s.from === from)) return fail(422, "upstream_rejected", "Выбранное время уже занято.");
   const record: JournalRecord = {
-    id: nextId++, patient_id: patientId, day, timefrom: day + from, timeto: day + from + duration, comment: "Api", master_id: masterId, status: 1, rec_status: 1,
+    id: nextId++, patient_id: patientId, day, timefrom: from, timeto: from + duration, comment: "Api", master_id: masterId, status: 1, rec_status: 1,
     branch_id: Number(body.branch_id), details: services.map((s, i) => ({ detail_id: i + 1, service_id: s.id, cost: Number(s.cost), serv_cost: Number(s.cost), duration: s.duration, detail_status: 1 })),
   };
   clinic.journal.push(record);
@@ -228,7 +238,7 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
     if (registered.has(`${clinic.clinic.id}:${phone}`) || clinic.patients.some((p) => normalizePhone(p.phone ?? "") === phone)) return fail(409, "account_exists");
     if (clinic.patients.some((p) => p.iin === input.iin)) return fail(409, "patient_phone_mismatch");
     const fio = String(input.fio).trim().replace(/\s+/g, " ");
-    const patient: Patient = { id: nextId++, branch_id: Number(input.branch_id), fio, dob: String(input.dob), sex: Number(input.sex), phone: `+${phone}`, iin: String(input.iin), online_access: 1 };
+    const patient: Patient = { id: nextId++, branch_id: Number(input.branch_id), fio, dob: String(input.dob).split("-").reverse().join("."), sex: Number(input.sex), phone: `+${phone}`, iin: String(input.iin), online_access: 1 };
     clinic.patients.push(patient);
     const created = booking(clinic, input, patient.id);
     if (created.status !== 200) {
@@ -272,8 +282,24 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
       const day = parseDay(q.get("day") ?? isoDay(today));
       const records = clinic.journal.filter((r) => r.master_id === me && r.day === day && r.rec_status === 1).sort((a, b) => a.timefrom - b.timefrom);
       const weekday = new Date((day + ALMATY_OFFSET) * 1000).getUTCDay();
-      const worktime: WorkTime[] = weekday === 0 ? [] : [{ id: 1, branch_id: clinic.branches[0].id, day, time_from: 9 * 3600, time_to: 18 * 3600, user_id: me, doc_id: me }];
+      const worktime: WorkTime[] = weekday === 0 ? [] : [{ id: 1, branch_id: clinic.branches[0].id, day, time_from: 9 * 3600, time_to: 18 * 3600, user_id: 0, doc_id: me }];
       return ok({ records, worktime });
+    }
+    const protocolMatch = path.match(/^\/api\/doctor\/(patients\/(\d+)\/protocols|protocols\/(\d+))$/);
+    if (protocolMatch && method === "POST") {
+      const details = (input.sections as { name: string; text: string }[]).filter((s) => s.text.trim()).map((s, i) => ({ detail_id: i + 1, group_num: i + 1, group_name: s.name, data: s.text.trim() }));
+      if (details.length === 0) return fail(400, "invalid_protocol");
+      if (protocolMatch[3]) {
+        const seeing = clinic.seeings.find((s) => s.id === Number(protocolMatch[3]) && s.local && s.user_id === me);
+        if (!seeing) return fail(404, "not_found");
+        seeing.details = details;
+        return ok(seeing);
+      }
+      const patientId = Number(protocolMatch[2]);
+      if (!relates(clinic, me, patientId)) return fail(403, "forbidden");
+      const seeing: Seeing = { id: nextId++, patient_id: patientId, user_id: me, create_date: Math.floor(Date.now() / 1000), status: 1, branch_id: 0, local: true, details };
+      clinic.seeings.push(seeing);
+      return ok(seeing);
     }
     const patientMatch = path.match(/^\/api\/doctor\/patients\/(\d+)(\/visits|\/seeings)?$/);
     if (patientMatch) {

@@ -1,0 +1,37 @@
+name: ios
+
+on:
+  workflow_dispatch:
+    inputs:
+      gateway:
+        description: Gateway URL
+        required: true
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      GATEWAY: ${{ inputs.gateway }}
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: make ios-prepare GATEWAY="$GATEWAY"
+      - name: Build without signing
+        run: |
+          sed -i '' 's/buildSettings = {/buildSettings = { CODE_SIGNING_ALLOWED = NO; CODE_SIGNING_REQUIRED = NO;/' app/src-tauri/gen/apple/*.xcodeproj/project.pbxproj
+          (cd app && pnpm tauri ios build) || true
+          app=$(find app/src-tauri/gen/apple/build -path '*/Products/Applications/*.app' -type d -prune | head -1)
+          test -n "$app"
+          mkdir Payload && cp -R "$app" Payload/
+          zip -qry mydoc.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mydoc-ipa
+          path: mydoc.ipa

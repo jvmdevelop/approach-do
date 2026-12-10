@@ -2,3 +2,5 @@ target
 *.db
 *.db-shm
 *.db-wal
+demo-clinic.json
+demo-clinic.tmp

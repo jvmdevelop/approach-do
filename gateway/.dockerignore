@@ -1,0 +1,5 @@
+target
+*.db
+*.db-*
+demo-clinic.json
+.env

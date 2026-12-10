@@ -7,6 +7,7 @@ use tokio::sync::Mutex;
 use tokio::time::Instant;
 
 pub const DEFAULT_BASE_URL: &str = "https://api.my-doc.kz/api/";
+const MAX_PAGES: usize = 20;
 const MIN_INTERVAL: Duration = Duration::from_secs(2);
 
 pub type Query = BTreeMap<String, String>;
@@ -51,6 +52,20 @@ struct Envelope {
     error: Option<String>,
     #[serde(rename = "Data")]
     data: Option<Value>,
+    #[serde(rename = "Pagination")]
+    pagination: Option<Pagination>,
+}
+
+#[derive(Deserialize)]
+struct Pagination {
+    #[serde(rename = "NextCursor")]
+    next_cursor: Option<String>,
+    #[serde(rename = "HasMore", default)]
+    has_more: bool,
+    #[serde(rename = "Page")]
+    page: Option<u64>,
+    #[serde(rename = "TotalPages")]
+    total_pages: Option<u64>,
 }
 
 pub struct MyDocClient {
@@ -84,6 +99,28 @@ impl MyDocClient {
         self.send(Method::GET, path, query, None).await
     }
 
+    pub async fn get_all(&self, path: &str, query: &Query) -> Result<Value, ApiError> {
+        let mut query = query.clone();
+        let mut items = Vec::new();
+        for _ in 0..MAX_PAGES {
+            let envelope = self.request(Method::GET, path, &query, None).await?;
+            if let Some(Value::Array(page)) = envelope.data {
+                items.extend(page);
+            }
+            match envelope.pagination {
+                Some(Pagination { next_cursor: Some(cursor), has_more: true, .. }) if query.get("cursor") != Some(&cursor) => {
+                    query.insert("cursor".to_owned(), cursor);
+                }
+                Some(Pagination { page: Some(page), total_pages: Some(total), .. }) if page < total => {
+                    query.insert("page".to_owned(), (page + 1).to_string());
+                }
+                _ => return Ok(Value::Array(items)),
+            }
+        }
+        tracing::warn!(path, "page limit reached, list is truncated");
+        Ok(Value::Array(items))
+    }
+
     pub async fn post(&self, path: &str, body: Value) -> Result<Value, ApiError> {
         self.send(Method::POST, path, &Query::new(), Some(body)).await
     }
@@ -104,6 +141,10 @@ impl MyDocClient {
     }
 
     async fn send(&self, method: Method, path: &str, query: &Query, body: Option<Value>) -> Result<Value, ApiError> {
+        Ok(self.request(method, path, query, body).await?.data.unwrap_or(Value::Null))
+    }
+
+    async fn request(&self, method: Method, path: &str, query: &Query, body: Option<Value>) -> Result<Envelope, ApiError> {
         self.wait_turn().await;
         let mut request = self
             .http
@@ -123,6 +164,6 @@ impl MyDocClient {
         if !envelope.is_success {
             return Err(ApiError::Rejected { message: envelope.error.unwrap_or_default() });
         }
-        Ok(envelope.data.unwrap_or(Value::Null))
+        Ok(envelope)
     }
 }

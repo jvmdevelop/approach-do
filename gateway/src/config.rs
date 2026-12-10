@@ -33,6 +33,11 @@ impl Clinics {
         Self { list, clients }
     }
 
+    pub fn add(&mut self, clinic: Clinic, client: MyDocClient) {
+        self.clients.insert(clinic.id.clone(), Arc::new(client));
+        self.list.push(clinic);
+    }
+
     pub fn list(&self) -> &[Clinic] {
         &self.list
     }
@@ -53,6 +58,7 @@ pub struct Config {
     pub entries: Vec<(String, String)>,
     pub cors_origins: Vec<String>,
     pub source_id: Option<u64>,
+    pub demo_clinic: Option<String>,
 }
 
 impl Config {
@@ -72,6 +78,7 @@ impl Config {
             entries,
             cors_origins: var("GATEWAY_CORS_ORIGINS").map(|value| value.split(',').map(|item| item.trim().to_owned()).collect()).unwrap_or_default(),
             source_id: var("MY_DOC_SOURCE_ID").and_then(|value| value.parse().ok()),
+            demo_clinic: var("GATEWAY_DEMO_CLINIC"),
         }
     }
 }

@@ -87,14 +87,62 @@ async fn gateway_request(
     Ok(GatewayResponse { status, body })
 }
 
+#[cfg(target_os = "android")]
+struct Passwords(tauri::plugin::PluginHandle<tauri::Wry>);
+
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+struct SavedPassword {
+    outcome: String,
+}
+
+#[cfg(target_os = "android")]
+fn passwords_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::new("passwords")
+        .setup(|app, api| {
+            let handle = api.register_android_plugin("kz.mydoc.app", "PasswordsPlugin")?;
+            tauri::Manager::manage(app, Passwords(handle));
+            Ok(())
+        })
+        .build()
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn save_password(
+    passwords: tauri::State<'_, Passwords>,
+    login: String,
+    password: String,
+) -> Result<String, String> {
+    passwords
+        .0
+        .run_mobile_plugin_async::<SavedPassword>(
+            "save",
+            serde_json::json!({ "login": login, "password": password }),
+        )
+        .await
+        .map(|saved| saved.outcome)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+async fn save_password(_login: String, _password: String) -> Result<String, String> {
+    Ok("unavailable".into())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(passwords_plugin());
+    builder
         .manage(Gateway::from_environment())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             gateway_configured,
-            gateway_request
+            gateway_request,
+            save_password
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

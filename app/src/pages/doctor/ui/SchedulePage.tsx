@@ -19,18 +19,25 @@ type Item =
   | { kind: "free"; from: number; to: number }
   | { kind: "now"; from: number };
 
-function buildTimeline(records: JournalRecord[], hours: { from: number; to: number } | null, now: number | null): Item[] {
+function buildTimeline(records: JournalRecord[], shifts: { from: number; to: number }[], now: number | null): Item[] {
   const visits = records.map((record) => ({ kind: "visit" as const, record, from: absoluteTime(record.day, record.timefrom), to: absoluteTime(record.day, record.timeto) })).sort((a, b) => a.from - b.from);
   const items: Item[] = [];
-  let cursor = hours?.from ?? visits[0]?.from ?? 0;
+  const addFree = (from: number, to: number) => {
+    for (const shift of shifts) {
+      const start = Math.max(from, shift.from);
+      const finish = Math.min(to, shift.to);
+      if (finish - start >= MIN_GAP) items.push({ kind: "free", from: start, to: finish });
+    }
+  };
+  let cursor = -Infinity;
   for (const visit of visits) {
-    if (hours && visit.from - cursor >= MIN_GAP) items.push({ kind: "free", from: cursor, to: visit.from });
+    addFree(cursor, visit.from);
     items.push(visit);
     cursor = Math.max(cursor, visit.to);
   }
-  if (hours && hours.to - cursor >= MIN_GAP) items.push({ kind: "free", from: cursor, to: hours.to });
-  const start = hours?.from ?? visits[0]?.from;
-  const end = hours?.to ?? visits[visits.length - 1]?.to;
+  addFree(cursor, Infinity);
+  const start = shifts[0]?.from ?? visits[0]?.from;
+  const end = shifts[shifts.length - 1]?.to ?? visits[visits.length - 1]?.to;
   if (now !== null && start !== undefined && end !== undefined && now >= start && now <= end) {
     const index = items.findIndex((item) => item.from > now);
     items.splice(index === -1 ? items.length : index, 0, { kind: "now", from: now });
@@ -56,9 +63,9 @@ export function SchedulePage({ day, onDayChange, onOpenPatient }: { day: number;
   const journal = { ...schedule, data: schedule.data?.records };
 
   const records = (schedule.data?.records ?? []).filter((r) => r.rec_status === 1);
-  const shifts = (schedule.data?.worktime ?? []).filter((w) => isoDay(w.day) === isoDay(day)).sort((a, b) => a.time_from - b.time_from);
-  const hours = shifts.length ? { from: absoluteTime(day, shifts[0].time_from), to: absoluteTime(day, shifts[shifts.length - 1].time_to) } : null;
-  const timeline = buildTimeline(records, hours, day === almatyToday() ? now : null);
+  const shifts = (schedule.data?.worktime ?? []).filter((w) => isoDay(w.day) === isoDay(day)).map((w) => ({ from: absoluteTime(day, w.time_from), to: absoluteTime(day, w.time_to) })).sort((a, b) => a.from - b.from);
+  const hours = shifts.length ? { from: shifts[0].from, to: shifts[shifts.length - 1].to } : null;
+  const timeline = buildTimeline(records, shifts, day === almatyToday() ? now : null);
   const freeSeconds = timeline.reduce((sum, item) => sum + (item.kind === "free" ? item.to - item.from : 0), 0);
 
   return <>

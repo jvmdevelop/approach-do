@@ -2,6 +2,7 @@ use std::{path::Path, sync::Mutex};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
+use serde_json::{Value, json};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -49,6 +50,33 @@ pub struct NewUser<'a> {
     pub password_hash: &'a str,
 }
 
+pub const LOCAL_ID_BASE: u64 = 9_000_000_000;
+
+pub fn is_local(id: u64) -> bool {
+    id > LOCAL_ID_BASE
+}
+
+pub struct NewRequest<'a> {
+    pub clinic: &'a str,
+    pub patient_id: u64,
+    pub branch_id: u64,
+    pub master_id: u64,
+    pub day: i64,
+    pub timefrom: i64,
+    pub timeto: i64,
+    pub details: &'a str,
+}
+
+pub struct NewPatient<'a> {
+    pub clinic: &'a str,
+    pub branch_id: u64,
+    pub fio: &'a str,
+    pub dob: &'a str,
+    pub sex: u8,
+    pub phone: &'a str,
+    pub iin: &'a str,
+}
+
 pub struct Store {
     db: Mutex<Connection>,
 }
@@ -71,6 +99,42 @@ CREATE TABLE IF NOT EXISTS sessions (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  clinic TEXT NOT NULL,
+  patient_id INTEGER NOT NULL,
+  branch_id INTEGER NOT NULL,
+  master_id INTEGER NOT NULL,
+  day INTEGER NOT NULL,
+  timefrom INTEGER NOT NULL,
+  timeto INTEGER NOT NULL,
+  details TEXT NOT NULL,
+  rec_status INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS requests_master ON requests(clinic, master_id, day);
+CREATE INDEX IF NOT EXISTS requests_patient ON requests(clinic, patient_id);
+CREATE TABLE IF NOT EXISTS patients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  clinic TEXT NOT NULL,
+  branch_id INTEGER NOT NULL,
+  fio TEXT NOT NULL,
+  dob TEXT NOT NULL,
+  sex INTEGER NOT NULL,
+  phone TEXT NOT NULL,
+  iin TEXT NOT NULL,
+  UNIQUE (clinic, iin)
+);
+CREATE TABLE IF NOT EXISTS protocols (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  clinic TEXT NOT NULL,
+  patient_id INTEGER NOT NULL,
+  doctor_id INTEGER NOT NULL,
+  sections TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS protocols_patient ON protocols(clinic, patient_id);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
 ";
 
@@ -90,7 +154,153 @@ fn row_to_user(row: &rusqlite::Row<'_>) -> rusqlite::Result<User> {
 
 const USER_COLUMNS: &str = "id, clinic, role, login, person_id, name, branch_id, password_hash";
 
+fn row_to_request(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+    let details: String = row.get(7)?;
+    Ok(json!({
+        "id": LOCAL_ID_BASE + row.get::<_, i64>(0)? as u64, "patient_id": row.get::<_, i64>(1)?, "branch_id": row.get::<_, i64>(2)?,
+        "master_id": row.get::<_, i64>(3)?, "day": row.get::<_, i64>(4)?, "timefrom": row.get::<_, i64>(5)?, "timeto": row.get::<_, i64>(6)?,
+        "details": serde_json::from_str::<Value>(&details).unwrap_or_else(|_| json!([])), "rec_status": row.get::<_, i64>(8)?,
+        "status": 1, "comment": null, "request": true,
+    }))
+}
+
+#[derive(Serialize, serde::Deserialize)]
+pub struct Section {
+    pub name: String,
+    pub text: String,
+}
+
+fn row_to_protocol(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+    let sections: String = row.get(3)?;
+    let sections: Vec<Section> = serde_json::from_str(&sections).unwrap_or_default();
+    let details: Vec<Value> = sections
+        .iter()
+        .enumerate()
+        .map(|(i, s)| json!({ "detail_id": i + 1, "group_num": i + 1, "group_name": s.name, "data": s.text }))
+        .collect();
+    Ok(json!({
+        "id": LOCAL_ID_BASE + row.get::<_, i64>(0)? as u64, "patient_id": row.get::<_, i64>(1)?, "user_id": row.get::<_, i64>(2)?,
+        "create_date": row.get::<_, i64>(4)?, "status": 1, "branch_id": 0, "local": true, "details": details,
+    }))
+}
+
+const PROTOCOL_COLUMNS: &str = "id, patient_id, doctor_id, sections, created_at";
+
+const REQUEST_COLUMNS: &str = "id, patient_id, branch_id, master_id, day, timefrom, timeto, details, rec_status";
+
 impl Store {
+    pub fn insert_protocol(&self, clinic: &str, patient_id: u64, doctor_id: u64, sections: &[Section]) -> rusqlite::Result<Value> {
+        let db = self.db.lock().expect("db lock");
+        db.query_row(
+            &format!("INSERT INTO protocols (clinic, patient_id, doctor_id, sections) VALUES (?1, ?2, ?3, ?4) RETURNING {PROTOCOL_COLUMNS}"),
+            params![clinic, patient_id as i64, doctor_id as i64, json!(sections).to_string()],
+            row_to_protocol,
+        )
+    }
+
+    pub fn update_protocol(&self, clinic: &str, id: u64, doctor_id: u64, sections: &[Section]) -> rusqlite::Result<Option<Value>> {
+        let db = self.db.lock().expect("db lock");
+        db.query_row(
+            &format!("UPDATE protocols SET sections = ?4, updated_at = unixepoch() WHERE clinic = ?1 AND id = ?2 AND doctor_id = ?3 RETURNING {PROTOCOL_COLUMNS}"),
+            params![clinic, id.saturating_sub(LOCAL_ID_BASE) as i64, doctor_id as i64, json!(sections).to_string()],
+            row_to_protocol,
+        )
+        .optional()
+    }
+
+    pub fn protocols(&self, clinic: &str, patient_id: u64) -> rusqlite::Result<Vec<Value>> {
+        let db = self.db.lock().expect("db lock");
+        let mut statement = db.prepare(&format!("SELECT {PROTOCOL_COLUMNS} FROM protocols WHERE clinic = ?1 AND patient_id = ?2"))?;
+        let rows = statement.query_map(params![clinic, patient_id as i64], row_to_protocol)?;
+        rows.collect()
+    }
+
+    pub fn insert_request(&self, r: NewRequest<'_>) -> rusqlite::Result<Option<u64>> {
+        let db = self.db.lock().expect("db lock");
+        let taken: bool = db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM requests WHERE clinic = ?1 AND master_id = ?2 AND day = ?3 AND rec_status = 1 AND timefrom < ?5 AND timeto > ?4)",
+            params![r.clinic, r.master_id as i64, r.day, r.timefrom, r.timeto],
+            |row| row.get(0),
+        )?;
+        if taken {
+            return Ok(None);
+        }
+        db.execute(
+            "INSERT INTO requests (clinic, patient_id, branch_id, master_id, day, timefrom, timeto, details) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![r.clinic, r.patient_id as i64, r.branch_id as i64, r.master_id as i64, r.day, r.timefrom, r.timeto, r.details],
+        )?;
+        Ok(Some(LOCAL_ID_BASE + db.last_insert_rowid() as u64))
+    }
+
+    pub fn busy_requests(&self, clinic: &str, master_id: u64, day: i64) -> rusqlite::Result<Vec<(i64, i64)>> {
+        let db = self.db.lock().expect("db lock");
+        let mut statement = db.prepare("SELECT timefrom, timeto FROM requests WHERE clinic = ?1 AND master_id = ?2 AND day = ?3 AND rec_status = 1")?;
+        let rows = statement.query_map(params![clinic, master_id as i64, day], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect()
+    }
+
+    pub fn patient_requests(&self, clinic: &str, patient_id: u64) -> rusqlite::Result<Vec<Value>> {
+        let db = self.db.lock().expect("db lock");
+        let mut statement = db.prepare(&format!("SELECT {REQUEST_COLUMNS} FROM requests WHERE clinic = ?1 AND patient_id = ?2"))?;
+        let rows = statement.query_map(params![clinic, patient_id as i64], row_to_request)?;
+        rows.collect()
+    }
+
+    pub fn doctor_requests(&self, clinic: &str, master_id: u64, day: i64) -> rusqlite::Result<Vec<Value>> {
+        let db = self.db.lock().expect("db lock");
+        let mut statement = db.prepare(&format!("SELECT {REQUEST_COLUMNS} FROM requests WHERE clinic = ?1 AND master_id = ?2 AND day = ?3 AND rec_status = 1"))?;
+        let rows = statement.query_map(params![clinic, master_id as i64, day], row_to_request)?;
+        rows.collect()
+    }
+
+    pub fn has_request(&self, clinic: &str, patient_id: u64, master_id: u64) -> rusqlite::Result<bool> {
+        let db = self.db.lock().expect("db lock");
+        db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM requests WHERE clinic = ?1 AND patient_id = ?2 AND master_id = ?3 AND rec_status = 1)",
+            params![clinic, patient_id as i64, master_id as i64],
+            |row| row.get(0),
+        )
+    }
+
+    pub fn cancel_request(&self, clinic: &str, patient_id: u64, id: u64) -> rusqlite::Result<bool> {
+        let db = self.db.lock().expect("db lock");
+        let changed = db.execute(
+            "UPDATE requests SET rec_status = 0 WHERE clinic = ?1 AND patient_id = ?2 AND id = ?3",
+            params![clinic, patient_id as i64, id.saturating_sub(LOCAL_ID_BASE) as i64],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn insert_patient(&self, p: NewPatient<'_>) -> rusqlite::Result<Option<u64>> {
+        let db = self.db.lock().expect("db lock");
+        let changed = db.execute(
+            "INSERT OR IGNORE INTO patients (clinic, branch_id, fio, dob, sex, phone, iin) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![p.clinic, p.branch_id as i64, p.fio, p.dob, p.sex, p.phone, p.iin],
+        )?;
+        Ok((changed > 0).then(|| LOCAL_ID_BASE + db.last_insert_rowid() as u64))
+    }
+
+    pub fn delete_patient(&self, id: u64) -> rusqlite::Result<()> {
+        let db = self.db.lock().expect("db lock");
+        db.execute("DELETE FROM patients WHERE id = ?1", params![id.saturating_sub(LOCAL_ID_BASE) as i64])?;
+        Ok(())
+    }
+
+    pub fn patient(&self, clinic: &str, id: u64) -> rusqlite::Result<Option<Value>> {
+        let db = self.db.lock().expect("db lock");
+        db.query_row(
+            "SELECT branch_id, fio, dob, sex, phone, iin FROM patients WHERE clinic = ?1 AND id = ?2",
+            params![clinic, id.saturating_sub(LOCAL_ID_BASE) as i64],
+            |row| {
+                Ok(json!({
+                    "id": id, "branch_id": row.get::<_, i64>(0)?, "fio": row.get::<_, String>(1)?, "dob": row.get::<_, String>(2)?,
+                    "sex": row.get::<_, i64>(3)?, "phone": row.get::<_, String>(4)?, "iin": row.get::<_, String>(5)?, "online_access": 1,
+                }))
+            },
+        )
+        .optional()
+    }
+
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         Self::init(Connection::open(path)?)
     }

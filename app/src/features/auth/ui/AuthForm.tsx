@@ -10,7 +10,8 @@ import { LanguageSelect } from "../../../shared/ui/LanguageSelect";
 import { errorText } from "../../../shared/ui/states";
 import { api } from "../../../shared/api/gateway";
 import { isDemoMode } from "../../../shared/api/transport";
-import { formatPhoneInput, isValidKzPhone } from "../../../shared/lib/format";
+import { formatPhoneInput, isValidKzPhone, phoneDigits } from "../../../shared/lib/format";
+import { offerPassword } from "../../../shared/lib/passwords";
 import { useResource } from "../../../shared/lib/useResource";
 import { useSession, type Role } from "../../../entities/session/model/session";
 import { signIn } from "../model/signIn";
@@ -52,6 +53,7 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
     setPending(true);
     try {
       session.signIn(await signIn({ role, clinic, identifier, password }), remember);
+      offerPassword(role === "patient" ? `+${phoneDigits(identifier)}` : identifier.trim(), password);
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -84,7 +86,7 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
         </Select>
       </FormControl>}
       {role === "patient"
-        ? <TextField fullWidth required name="phone" type="tel" inputMode="tel" label={t("auth.phone")} placeholder={t("auth.phonePlaceholder")} autoComplete="tel" value={identifier} onChange={(event) => setIdentifier(formatPhoneInput(event.target.value))} error={Boolean(identifierError)} helperText={identifierError || " "} />
+        ? <TextField fullWidth required name="phone" type="tel" inputMode="tel" label={t("auth.phone")} placeholder={t("auth.phonePlaceholder")} autoComplete="username" value={identifier} onChange={(event) => setIdentifier(formatPhoneInput(event.target.value))} error={Boolean(identifierError)} helperText={identifierError || " "} />
         : <TextField fullWidth required name="username" label={t("auth.login")} autoComplete="username" autoCapitalize="none" value={identifier} onChange={(event) => setIdentifier(event.target.value)} error={Boolean(identifierError)} helperText={identifierError || " "} />}
       <TextField fullWidth required name="password" type={passwordVisible ? "text" : "password"} label={t("auth.password")} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} error={Boolean(passwordError)} helperText={passwordError || " "} sx={{ mt: "0 !important" }}
         slotProps={{ input: { endAdornment: <InputAdornment position="end"><IconButton edge="end" onClick={() => setPasswordVisible((value) => !value)} aria-label={passwordVisible ? t("auth.hidePassword") : t("auth.showPassword")}>{passwordVisible ? <VisibilityOffOutlinedIcon fontSize="small" /> : <VisibilityOutlinedIcon fontSize="small" />}</IconButton></InputAdornment> } }} />

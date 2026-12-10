@@ -7,7 +7,7 @@ import { absoluteTime, formatMoney, formatTime } from "../../../shared/lib/forma
 
 type Tone = "neutral" | "primary" | "success" | "error" | "info";
 
-const STATUS_TONE: Record<string, Tone> = { "1": "neutral", "2": "success", "3": "error", "4": "primary", "5": "info", cancelled: "neutral" };
+const STATUS_TONE: Record<string, Tone> = { "1": "neutral", "2": "success", "3": "error", "4": "primary", "5": "info", cancelled: "neutral", request: "info" };
 
 export function visitTotal(record: JournalRecord) {
   return record.details.filter((d) => d.detail_status === 1).reduce((sum, d) => sum + Number(d.cost), 0);
@@ -16,7 +16,7 @@ export function visitTotal(record: JournalRecord) {
 export function VisitStatus({ record, inverse = false }: { record: JournalRecord; inverse?: boolean }) {
   const { t } = useTranslation();
   const theme = useTheme();
-  const key = record.rec_status === 0 ? "cancelled" : String(record.status);
+  const key = record.rec_status === 0 ? "cancelled" : record.request ? "request" : String(record.status);
   const tone = STATUS_TONE[key] ?? "neutral";
   const color = tone === "neutral" ? theme.palette.text.secondary : theme.palette[tone].main;
   return <Box component="span" sx={{

@@ -34,7 +34,7 @@ export type BookingService = {
   first_date: string | null;
 };
 
-export type BookingServices = { categories: BookingCategory[]; services: BookingService[] };
+export type BookingServices = { categories: BookingCategory[]; services: BookingService[]; mode?: "request" };
 
 export type BookingStaff = {
   id: number;
@@ -72,12 +72,15 @@ export type JournalRecord = {
   status: number;
   rec_status: number;
   branch_id: number;
+  request?: boolean;
   details: JournalDetail[];
 };
 
 export type SeeingDetail = { detail_id: number; group_num: number; group_name: string; data: string };
 
-export type Seeing = { id: number; patient_id: number; user_id: number; create_date: number; status: number; branch_id: number; details: SeeingDetail[] };
+export type Seeing = { id: number; patient_id: number; user_id: number; create_date: number; status: number; branch_id: number; local?: boolean; details: SeeingDetail[] };
+
+export type ProtocolSection = { name: string; text: string };
 
 export type Payment = {
   id: number;
@@ -120,6 +123,7 @@ export type CreatedAppointment = {
   master_id: number;
   patient_id: number;
   is_new_patient: boolean;
+  request?: boolean;
   total_cost: number;
   duration: number;
 };

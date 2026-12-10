@@ -1,7 +1,7 @@
 use std::process::ExitCode;
 
 use mydoc_gateway::{
-    app, auth,
+    app, auth, demo,
     config::{Clinics, Config},
     state::{AppState, query},
     store::{NewUser, Role, Store},
@@ -33,8 +33,13 @@ async fn main() -> ExitCode {
 }
 
 async fn run(config: Config, args: &[String]) -> Result<(), String> {
-    let clinics = Clinics::from_entries(&config.base_url, config.entries.clone()).map_err(|e| e.to_string())?;
+    let mut clinics = Clinics::from_entries(&config.base_url, config.entries.clone()).map_err(|e| e.to_string())?;
     let store = Store::open(&config.database).map_err(|e| format!("database {}: {e}", config.database.display()))?;
+    if let Some(name) = &config.demo_clinic {
+        let (clinic, client) = demo::start(name, config.database.with_file_name("demo-clinic.json")).await?;
+        clinics.add(clinic, client);
+        demo::seed_users(&store).map_err(|e| e.to_string())?;
+    }
     let state = AppState::new(clinics, store, config.source_id);
     match args.first().map(String::as_str) {
         None | Some("serve") => serve(state, &config).await,

@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 #[derive(Default)]
 struct Fake {
+    offline: std::sync::atomic::AtomicBool,
     calls: Mutex<HashMap<String, usize>>,
     last_body: Mutex<Option<Value>>,
     last_query: Mutex<Option<HashMap<String, String>>>,
@@ -44,7 +45,7 @@ const OTHER_PATIENT: u64 = 502;
 
 fn journal_rows() -> Vec<Value> {
     vec![
-        json!({ "id": 701, "patient_id": MY_PATIENT, "master_id": DOCTOR, "day": 0, "timefrom": 0, "timeto": 0, "status": 1, "rec_status": 1, "branch_id": 1, "details": [] }),
+        json!({ "id": 701, "patient_id": MY_PATIENT, "master_id": DOCTOR, "day": 0, "timefrom": 0, "timeto": 0, "status": 1, "rec_status": 1, "branch_id": 1, "details": [{ "service_id": 101 }] }),
         json!({ "id": 702, "patient_id": OTHER_PATIENT, "master_id": 999, "day": 0, "timefrom": 0, "timeto": 0, "status": 1, "rec_status": 1, "branch_id": 1, "details": [] }),
     ]
 }
@@ -72,6 +73,13 @@ async fn fake_patients(State(fake): State<Arc<Fake>>, Query(q): Query<HashMap<St
         .filter(|p| q.get("iin").is_none_or(|v| p["iin"] == json!(v)))
         .collect();
     ok(json!(rows))
+}
+
+async fn fake_seeing(State(fake): State<Arc<Fake>>, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
+    fake.hit("seeing");
+    let last = q.get("cursor").map(String::as_str) == Some("bmV4dA==");
+    let next = if last { Value::Null } else { json!("bmV4dA==") };
+    Json(json!({ "IsSuccess": true, "Error": null, "Data": [{ "id": if last { 2 } else { 1 } }], "Pagination": { "NextCursor": next, "HasMore": !last } }))
 }
 
 async fn fake_post_appointment(State(fake): State<Arc<Fake>>, Json(body): Json<Value>) -> Json<Value> {
@@ -106,10 +114,22 @@ impl Harness {
         let mydoc = Router::new()
             .route("/journal", get(fake_journal))
             .route("/patients", get(fake_patients))
-            .route("/worktime", get(|State(f): State<Arc<Fake>>| async move { f.hit("worktime"); ok(json!([{ "id": 1, "day": 0, "time_from": 32400, "time_to": 64800, "user_id": DOCTOR }])) }))
-            .route("/patient-seeing", get(|State(f): State<Arc<Fake>>| async move { f.hit("seeing"); ok(json!([])) }))
+            .route("/worktime", get(|State(f): State<Arc<Fake>>, Query(q): Query<HashMap<String, String>>| async move { f.hit("worktime"); if q.get("doc_id") != Some(&DOCTOR.to_string()) { return ok(json!([])); } ok(json!([{ "id": 1, "branch_id": 1, "day": 0, "time_from": 32400, "time_to": 64800, "doc_id": DOCTOR, "user_id": 0 }])) }))
+            .route("/patientseeing", get(fake_seeing))
             .route("/countries", get(|| async { ok(json!([{ "id": 1, "code": "KZ", "prefix": "7" }])) }))
             .route("/patientsources", get(|| async { ok(json!([{ "id": 5, "name": "Инстаграм" }, { "id": 21, "name": "Мобильное приложение" }])) }))
+            .route("/bookingservices", get(|State(f): State<Arc<Fake>>| async move {
+                let services = if f.offline.load(std::sync::atomic::Ordering::SeqCst) { json!([]) } else { json!([{ "id": 101 }]) };
+                ok(json!({ "categories": [], "services": services }))
+            }))
+            .route("/services", get(|| async { ok(json!([
+                { "id": 101, "branch_id": 1, "cat_id": 11, "name": "Консультация", "cost": "9000", "duration": 1800, "isonline": 1, "status": 1 },
+                { "id": 102, "branch_id": 1, "cat_id": 11, "name": "Без врача", "cost": "5000", "duration": 1800, "isonline": 1, "status": 1 },
+            ])) }))
+            .route("/servicecategories", get(|| async { ok(json!([{ "id": 11, "branch_id": 1, "name": "Терапевт" }])) }))
+            .route("/users", get(|| async { ok(json!([{ "id": DOCTOR, "fullname": "Ахметова Д. Б.", "username": "akhmetova" }])) }))
+            .route("/userpositions", get(|| async { ok(json!([{ "user_id": DOCTOR, "pos_id": "7" }])) }))
+            .route("/positions", get(|| async { ok(json!([{ "id": 7, "name": "Терапевт" }])) }))
             .route("/appointments", post(fake_post_appointment))
             .route("/appointments/{id}", delete(fake_delete_appointment))
             .with_state(Arc::clone(&fake));
@@ -154,7 +174,7 @@ async fn doctor_login_schedule_and_role_isolation() {
     let (status, body) = h.get(&token, "/api/doctor/schedule?day=2026-12-10").await;
     assert_eq!(status, 200);
     assert_eq!(body["records"][0]["patient_id"], json!(MY_PATIENT));
-    assert_eq!(body["worktime"][0]["user_id"], json!(DOCTOR));
+    assert_eq!(body["worktime"][0]["doc_id"], json!(DOCTOR));
 
     h.get(&token, "/api/doctor/schedule?day=2026-12-10").await;
     assert_eq!(h.fake.count("journal"), 1, "second schedule request must come from cache");
@@ -230,10 +250,135 @@ async fn first_booking_creates_account_and_blocks_takeover() {
 }
 
 #[tokio::test]
+async fn empty_online_booking_falls_back_to_requests() {
+    let h = Harness::new().await;
+    h.fake.offline.store(true, std::sync::atomic::Ordering::SeqCst);
+    let public = "/api/public/clinic-1/booking";
+    let (_, catalog) = h.get("", &format!("{public}/services?branch_id=1")).await;
+    assert_eq!(catalog["mode"], json!("request"));
+    assert_eq!(catalog["services"].as_array().unwrap().len(), 1);
+    let (_, staff) = h.get("", &format!("{public}/staff?branch_id=1&service_ids=101")).await;
+    assert_eq!((&staff[0]["id"], &staff[0]["position"]), (&json!(DOCTOR), &json!("Терапевт")));
+
+    let slots_url = format!("{public}/slots?branch_id=1&service_ids=101&staff_id={DOCTOR}");
+    let (_, slots) = h.get("", &slots_url).await;
+    let (day, time) = (slots["date"].as_str().unwrap().to_owned(), slots["slots"][0]["from_time"].as_str().unwrap().to_owned());
+    let send = |path: &str, token: &str, extra: Value| {
+        let mut body = json!({ "branch_id": 1, "master_id": DOCTOR, "service_ids": "101", "day": day, "time_from": time });
+        body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        h.http.post(format!("{}{path}", h.base)).bearer_auth(token).json(&body).send()
+    };
+
+    let guest = json!({ "clinic": "clinic-1", "fio": "Новый Пациент", "dob": "1990-05-15", "sex": 1, "phone": "+7 705 000 11 22", "iin": "900515300999" });
+    let account: Value = send("/api/auth/register", "", guest).await.unwrap().json().await.unwrap();
+    assert_eq!(account["appointment"]["request"], json!(true));
+    let patient = account["token"].as_str().unwrap().to_owned();
+    let patient_id = account["user"]["personId"].as_u64().unwrap();
+    let request_id = account["appointment"]["id"].as_u64().unwrap();
+
+    let before = h.fake.count("journal");
+    let (_, visits) = h.get(&patient, "/api/me/visits").await;
+    assert_eq!(visits.as_array().unwrap().len(), 1);
+    assert_eq!(h.get(&patient, "/api/me/seeings").await, (200, json!([])));
+    assert_eq!((h.fake.count("journal"), h.fake.count("seeing")), (before, 0), "local patient id must never reach MyDoc");
+
+    let other = h.token("patient", "77011112233", "patient-pass").await;
+    assert_eq!(send("/api/me/appointments", &other, json!({})).await.unwrap().status().as_u16(), 409);
+
+    let doctor = h.token("doctor", "akhmetova", "doctor-pass").await;
+    let (_, schedule) = h.get(&doctor, &format!("/api/doctor/schedule?day={day}")).await;
+    assert!(schedule["records"].as_array().unwrap().iter().any(|r| r["id"] == json!(request_id)));
+    let (_, card) = h.get(&doctor, &format!("/api/doctor/patients/{patient_id}")).await;
+    assert_eq!(card["fio"], json!("Новый Пациент"));
+    assert_eq!(h.get(&doctor, &format!("/api/doctor/patients/{}", patient_id + 1)).await.0, 403);
+
+    let cancel = |token: &str| h.http.delete(format!("{}/api/me/appointments/{request_id}", h.base)).bearer_auth(token).send();
+    assert_eq!(cancel(&other).await.unwrap().status().as_u16(), 404);
+    assert_eq!(cancel(&patient).await.unwrap().status().as_u16(), 200);
+    assert_eq!(h.get("", &slots_url).await.1["slots"][0]["from_time"], json!(time));
+    assert_eq!((h.fake.count("post_appointments"), h.fake.count("delete_appointments")), (0, 0));
+}
+
+#[tokio::test]
+async fn seeings_follow_cursor_to_the_last_page() {
+    let h = Harness::new().await;
+    let token = h.token("patient", "77011112233", "patient-pass").await;
+    assert_eq!(h.get(&token, "/api/me/seeings").await, (200, json!([{ "id": 1 }, { "id": 2 }])));
+    assert_eq!(h.fake.count("seeing"), 2);
+}
+
+#[tokio::test]
 async fn brute_force_is_throttled() {
     let h = Harness::new().await;
     for _ in 0..5 {
         assert_eq!(h.login("doctor", "akhmetova", "wrong").await.0, 401);
     }
     assert_eq!(h.login("doctor", "akhmetova", "doctor-pass").await.0, 429);
+}
+
+#[tokio::test]
+async fn doctor_saves_protocol_and_only_author_edits_it() {
+    let h = Harness::new().await;
+    let doctor = h.token("doctor", "akhmetova", "doctor-pass").await;
+    let patient = h.token("patient", "77011112233", "patient-pass").await;
+    let post = |token: &str, path: String, text: &str| {
+        h.http.post(format!("{}{path}", h.base)).bearer_auth(token).json(&json!({ "sections": [{ "name": "Жалобы", "text": text }, { "name": "Пусто", "text": " " }] })).send()
+    };
+    let create = format!("/api/doctor/patients/{MY_PATIENT}/protocols");
+    assert_eq!(post(&patient, create.clone(), "x").await.unwrap().status().as_u16(), 403);
+    assert_eq!(post(&doctor, format!("/api/doctor/patients/{OTHER_PATIENT}/protocols"), "x").await.unwrap().status().as_u16(), 403);
+    assert_eq!(post(&doctor, create.clone(), "  ").await.unwrap().status().as_u16(), 400);
+    let saved: Value = post(&doctor, create, "Кашель").await.unwrap().json().await.unwrap();
+    assert_eq!(saved["details"].as_array().unwrap().len(), 1);
+    let edit = format!("/api/doctor/protocols/{}", saved["id"]);
+    assert_eq!(post(&patient, edit.clone(), "x").await.unwrap().status().as_u16(), 403);
+    assert_eq!(post(&doctor, edit, "Кашель и насморк").await.unwrap().status().as_u16(), 200);
+    let (_, seeings) = h.get(&patient, "/api/me/seeings").await;
+    let mine: Vec<&Value> = seeings.as_array().unwrap().iter().filter(|s| s["local"] == json!(true)).collect();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0]["details"][0]["data"], json!("Кашель и насморк"));
+}
+
+#[tokio::test]
+async fn demo_clinic_books_persists_and_stays_separate() {
+    use mydoc_gateway::demo;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("demo.json");
+    let start = || async {
+        let store = Store::in_memory().unwrap();
+        demo::seed_users(&store).unwrap();
+        let (clinic, client) = demo::start("Тест", file.clone()).await.unwrap();
+        spawn(app(AppState::new(Clinics::from_clients(vec![(clinic, client)]), store, None), &[])).await
+    };
+    let http = reqwest::Client::new();
+    let base = start().await;
+    let get = async |base: &str, token: &str, path: &str| http.get(format!("{base}{path}")).bearer_auth(token).send().await.unwrap().json::<Value>().await.unwrap();
+    let login = async |base: &str, role: &str, login: &str| {
+        let body: Value = http.post(format!("{base}/api/auth/login")).json(&json!({ "clinic": "demo", "role": role, "login": login, "password": demo::PASSWORD })).send().await.unwrap().json().await.unwrap();
+        body["token"].as_str().unwrap().to_owned()
+    };
+    let slots = get(&base, "", "/api/public/demo/booking/slots?branch_id=1&service_ids=1001&staff_id=2001").await;
+    let (day, time) = (slots["date"].clone(), slots["slots"][0]["from_time"].clone());
+    let register = |phone: &str, iin: &str| http.post(format!("{base}/api/auth/register")).json(&json!({
+        "clinic": "demo", "branch_id": 1, "master_id": 2001, "service_ids": "1001", "day": day, "time_from": time,
+        "fio": "Новый Пациент", "dob": "1990-05-15", "sex": 1, "phone": phone, "iin": iin,
+    })).send();
+    let created = register("77050001122", "900515300999").await.unwrap();
+    assert_eq!(created.status().as_u16(), 200);
+    let created: Value = created.json().await.unwrap();
+    assert_eq!(created["appointment"].get("request"), None);
+    assert_eq!(register("77050001133", "900515300888").await.unwrap().status().as_u16(), 422);
+
+    let doctor = login(&base, "doctor", "isaeva").await;
+    let path = format!("/api/doctor/schedule?day={}", day.as_str().unwrap());
+    let seen = |schedule: &Value| schedule["records"].as_array().unwrap().iter().any(|r| r["id"] == created["appointment"]["id"]);
+    assert!(seen(&get(&base, &doctor, &path).await));
+    let card = get(&base, &doctor, &format!("/api/doctor/patients/{}", created["user"]["personId"])).await;
+    assert_eq!(card["fio"], json!("Новый Пациент"));
+
+    let restarted = start().await;
+    let doctor = login(&restarted, "doctor", "isaeva").await;
+    assert!(seen(&get(&restarted, &doctor, &path).await));
+    let other = login(&restarted, "doctor", "li").await;
+    assert!(!seen(&get(&restarted, &other, &path).await));
 }

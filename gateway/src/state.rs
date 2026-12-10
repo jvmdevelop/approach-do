@@ -45,6 +45,12 @@ impl AppState {
         Ok(self.cache.get_or_load(key, ttl, || async move { client.get(path, &query).await }).await?)
     }
 
+    pub async fn cached_all(&self, clinic: &str, path: &str, query: Query, ttl: Duration) -> AppResult<Value> {
+        let client = self.client(clinic)?;
+        let key = format!("{clinic}:{path}?all&{}", query.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&"));
+        Ok(self.cache.get_or_load(key, ttl, || async move { client.get_all(path, &query).await }).await?)
+    }
+
     pub async fn fresh(&self, clinic: &str, path: &str, query: Query) -> AppResult<Value> {
         Ok(self.client(clinic)?.get(path, &query).await?)
     }

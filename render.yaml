@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: mydoc-gateway
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./gateway/Dockerfile
+    dockerContext: ./gateway
+    healthCheckPath: /api/health
+    envVars:
+      - key: GATEWAY_DEMO_CLINIC
+        value: Клиника Дария (тестовая)

@@ -19,7 +19,8 @@ export function formatDate(ts: number, language: string, withWeekday = true) {
 }
 
 export function formatIsoDate(iso: string, language: string, options: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", weekday: "short" }) {
-  return new Intl.DateTimeFormat(locale(language), { timeZone: TIME_ZONE, ...options }).format(Date.parse(`${iso}T12:00:00+05:00`));
+  const date = Date.parse(`${iso.replace(/^(\d{2})\.(\d{2})\.(\d{4})$/, "$3-$2-$1")}T12:00:00+05:00`);
+  return Number.isNaN(date) ? iso : new Intl.DateTimeFormat(locale(language), { timeZone: TIME_ZONE, ...options }).format(date);
 }
 
 export function formatMoney(value: number | string, language: string) {
@@ -41,7 +42,7 @@ export function maskIin(iin: string | null) {
 export function phoneDigits(value: string) {
   const digits = value.replace(/\D/g, "");
   if (digits.length === 11 && digits.startsWith("8")) return `7${digits.slice(1)}`;
-  if (digits.length === 10) return `7${digits}`;
+  if (digits.length === 10 && !value.trim().startsWith("+")) return `7${digits}`;
   return digits;
 }
 
@@ -50,9 +51,12 @@ export function isValidKzPhone(value: string) {
 }
 
 export function formatPhoneInput(value: string) {
-  const digits = phoneDigits(value).replace(/^7/, "").slice(0, 10);
+  const raw = value.replace(/\D/g, "");
+  if (!raw) return "";
+  const local = raw.length === 10 && !value.trim().startsWith("+");
+  const digits = (local ? raw : raw.replace(/^[78]/, "")).slice(0, 10);
   const parts = [digits.slice(0, 3), digits.slice(3, 6), digits.slice(6, 8), digits.slice(8, 10)].filter(Boolean);
-  return parts.length ? `+7 ${parts.join(" ")}` : "";
+  return ["+7", ...parts].join(" ");
 }
 
 export function initials(fullname: string) {
