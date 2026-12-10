@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { AuthResult, SessionUser } from "../../../shared/api/types";
 import { api } from "../../../shared/api/gateway";
 import { setAuthToken, setUnauthorizedHandler } from "../../../shared/api/transport";
+import { setReminders } from "../../../shared/lib/reminders";
 import { clearCache } from "../../../shared/lib/useResource";
 
 export type Role = SessionUser["role"];
@@ -52,6 +53,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
     clearCache();
     setAuthToken(null);
     persist(null);
+    setReminders([]);
     setSession(null);
   }, []);
 

@@ -1,7 +1,7 @@
 import { request } from "./transport";
 import type {
   AppointmentRequest, AuthResult, Availability, BookingServices, BookingStaff, Branch, CancelledAppointment, Clinic,
-  ClinicId, CreatedAppointment, JournalRecord, Patient, Payment, PaymentCheck, ProtocolSection, RegisterRequest, RegisterResult, Role,
+  ClinicId, CreatedAppointment, IssuedPassword, JournalRecord, Patient, Payment, PaymentCheck, ProtocolSection, RegisterRequest, RegisterResult, Role,
   Schedule, Seeing, Service, SessionUser, StaffName,
 } from "./types";
 
@@ -35,12 +35,14 @@ export const api = {
   payments: () => request<Payment[]>("GET", "/api/me/payments"),
   checks: () => request<PaymentCheck[]>("GET", "/api/me/checks"),
   book: (body: AppointmentRequest) => request<CreatedAppointment>("POST", "/api/me/appointments", body),
+  confirm: (id: number) => request<{ ok: boolean }>("POST", `/api/me/appointments/${id}/confirm`),
   cancel: (id: number) => request<CancelledAppointment>("DELETE", `/api/me/appointments/${id}`),
 
   schedule: (day: string) => request<Schedule>("GET", `/api/doctor/schedule${qs({ day })}`),
   patient: (id: number) => request<Patient>("GET", `/api/doctor/patients/${id}`),
   patientVisits: (id: number) => request<JournalRecord[]>("GET", `/api/doctor/patients/${id}/visits`),
   patientSeeings: (id: number) => request<Seeing[]>("GET", `/api/doctor/patients/${id}/seeings`),
+  issuePassword: (patientId: number) => request<IssuedPassword>("POST", `/api/doctor/patients/${patientId}/password`),
   createProtocol: (patientId: number, sections: ProtocolSection[]) => request<Seeing>("POST", `/api/doctor/patients/${patientId}/protocols`, { sections }),
   updateProtocol: (id: number, sections: ProtocolSection[]) => request<Seeing>("POST", `/api/doctor/protocols/${id}`, { sections }),
 };

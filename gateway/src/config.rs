@@ -59,6 +59,7 @@ pub struct Config {
     pub cors_origins: Vec<String>,
     pub source_id: Option<u64>,
     pub demo_clinic: Option<String>,
+    pub doctors: Vec<DoctorSeed>,
 }
 
 impl Config {
@@ -79,8 +80,27 @@ impl Config {
             cors_origins: var("GATEWAY_CORS_ORIGINS").map(|value| value.split(',').map(|item| item.trim().to_owned()).collect()).unwrap_or_default(),
             source_id: var("MY_DOC_SOURCE_ID").and_then(|value| value.parse().ok()),
             demo_clinic: var("GATEWAY_DEMO_CLINIC"),
+            doctors: var("GATEWAY_DOCTORS").map(|value| parse_doctors(&value)).unwrap_or_default(),
         }
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct DoctorSeed {
+    pub clinic: String,
+    pub login: String,
+    pub password: String,
+}
+
+pub fn parse_doctors(value: &str) -> Vec<DoctorSeed> {
+    value
+        .split(';')
+        .filter_map(|entry| {
+            let mut parts = entry.trim().splitn(3, ':');
+            let (clinic, login, password) = (parts.next()?.trim(), parts.next()?.trim().to_lowercase(), parts.next()?.trim());
+            (!clinic.is_empty() && !login.is_empty() && password.len() >= 8).then(|| DoctorSeed { clinic: clinic.to_owned(), login, password: password.to_owned() })
+        })
+        .collect()
 }
 
 pub fn parse_clinics(value: &str) -> Vec<(String, String)> {
@@ -97,6 +117,14 @@ pub fn parse_clinics(value: &str) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_doctors_and_skips_weak_passwords() {
+        assert_eq!(
+            parse_doctors("clinic-1:Ivanov:long:pass ; clinic-1:petrov:short; broken"),
+            vec![DoctorSeed { clinic: "clinic-1".into(), login: "ivanov".into(), password: "long:pass".into() }]
+        );
+    }
 
     #[test]
     fn parses_named_tokens_and_keeps_equals_inside_token() {

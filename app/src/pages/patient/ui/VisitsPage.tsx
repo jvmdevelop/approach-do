@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Avatar, Box, Button, ButtonBase, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, IconButton, Menu, MenuItem, Snackbar, Stack, Typography } from "@mui/material";
+import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import EventBusyOutlinedIcon from "@mui/icons-material/EventBusyOutlined";
@@ -8,11 +9,14 @@ import { useTranslation } from "react-i18next";
 import { api } from "../../../shared/api/gateway";
 import type { JournalRecord } from "../../../shared/api/types";
 import { absoluteTime, firstName, formatDate, formatMoney, formatTime, initials, relativeDay, shortName } from "../../../shared/lib/format";
+import { setReminders } from "../../../shared/lib/reminders";
 import { invalidate, useResource } from "../../../shared/lib/useResource";
 import { ErrorState, LoadingList, SectionTitle, errorText } from "../../../shared/ui/states";
 import { useActiveSession } from "../../../entities/session/model/session";
 import { useServiceNames, useStaffNames } from "../../../entities/clinic/model/directory";
 import { VisitCard, VisitStatus, visitTotal } from "../../../entities/visit/ui/VisitCard";
+
+const CONFIRM_WINDOW = 3 * 86400;
 
 export function VisitsPage({ onBook }: { onBook: () => void }) {
   const { t, i18n } = useTranslation();
@@ -29,6 +33,28 @@ export function VisitsPage({ onBook }: { onBook: () => void }) {
   const title = (r: JournalRecord) => r.details.map((d) => services.get(d.service_id)).filter(Boolean).join(", ") || t("common.doctor");
   const doctor = (r: JournalRecord) => staff.get(r.master_id) ?? "";
   const cancelAction = (r: JournalRecord) => [{ label: t("visits.cancelVisit"), icon: <EventBusyOutlinedIcon fontSize="small" />, danger: true, onClick: () => setToCancel(r) }];
+
+  useEffect(() => {
+    if (!journal.data) return;
+    setReminders(journal.data.filter((r) => r.rec_status === 1).flatMap((r) => {
+      const from = absoluteTime(r.day, r.timefrom);
+      const time = formatTime(from, i18n.language);
+      return [
+        ...(r.confirmed ? [] : [{ key: `${clinic}:${r.id}:day`, at: from - 86400, title: t("visits.remindDayTitle", { time }), body: t("visits.remindDayText") }]),
+        { key: `${clinic}:${r.id}:soon`, at: from - 7200, title: t("visits.remindSoonTitle", { time }), body: t("visits.remindSoonText") },
+      ];
+    }));
+  }, [journal.data, clinic, i18n.language, t]);
+
+  async function confirmVisit(record: JournalRecord) {
+    try {
+      await api.confirm(record.id);
+      invalidate(`${clinic}:journal`);
+      journal.reload();
+    } catch (error) {
+      setNotice(errorText(error));
+    }
+  }
 
   async function confirmCancel() {
     if (!toCancel) return;
@@ -64,7 +90,7 @@ export function VisitsPage({ onBook }: { onBook: () => void }) {
     {header}
 
     {next
-      ? <NextVisit record={next} title={title(next)} doctor={doctor(next)} onCancel={() => setToCancel(next)} />
+      ? <NextVisit record={next} title={title(next)} doctor={doctor(next)} onCancel={() => setToCancel(next)} onConfirm={() => confirmVisit(next)} />
       : null}
 
     <ButtonBase onClick={onBook} sx={{ mt: 2, width: "100%", borderRadius: 4, p: 1.75, gap: 1.5, justifyContent: "flex-start", textAlign: "left", bgcolor: "background.paper", border: 1, borderColor: "divider", borderStyle: next ? "solid" : "dashed" }}>
@@ -104,11 +130,13 @@ export function VisitsPage({ onBook }: { onBook: () => void }) {
   </>;
 }
 
-function NextVisit({ record, title, doctor, onCancel }: { record: JournalRecord; title: string; doctor: string; onCancel: () => void }) {
+function NextVisit({ record, title, doctor, onCancel, onConfirm }: { record: JournalRecord; title: string; doctor: string; onCancel: () => void; onConfirm: () => Promise<void> }) {
   const { t, i18n } = useTranslation();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const from = absoluteTime(record.day, record.timefrom);
   const total = visitTotal(record);
+  const [saving, setSaving] = useState(false);
+  const asks = !record.confirmed && from - Date.now() / 1000 < CONFIRM_WINDOW && from > Date.now() / 1000;
 
   return <Box sx={{
     mt: 2, p: 2.25, borderRadius: 5, color: "#fff", position: "relative", overflow: "hidden",
@@ -134,6 +162,16 @@ function NextVisit({ record, title, doctor, onCancel }: { record: JournalRecord;
       </Box>
       {total > 0 && <Typography sx={{ fontWeight: 700, whiteSpace: "nowrap" }}>{formatMoney(total, i18n.language)}</Typography>}
     </Box>
+    {asks && <Box sx={{ mt: 2, position: "relative" }}>
+      <Typography sx={{ fontSize: 14, fontWeight: 600, mb: 1 }}>{t("visits.ask")}</Typography>
+      <Stack direction="row" spacing={1}>
+        <Button fullWidth loading={saving} startIcon={<CheckRoundedIcon />} onClick={() => { setSaving(true); void onConfirm().finally(() => setSaving(false)); }} sx={{ bgcolor: "#fff", color: "#0b72d9", "&:hover": { bgcolor: "#eef5fd" } }}>{t("visits.confirm")}</Button>
+        <Button fullWidth disabled={saving} onClick={onCancel} sx={{ color: "#fff", border: "1px solid rgba(255,255,255,.5)" }}>{t("visits.decline")}</Button>
+      </Stack>
+    </Box>}
+    {record.confirmed && <Stack direction="row" spacing={.75} sx={{ mt: 1.5, alignItems: "center", position: "relative" }}>
+      <CheckRoundedIcon fontSize="small" /><Typography sx={{ fontSize: 14, fontWeight: 600 }}>{t("visits.confirmed")}</Typography>
+    </Stack>}
     <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }}>
       <MenuItem onClick={() => { setAnchor(null); onCancel(); }} sx={{ color: "error.main", gap: 1 }}><EventBusyOutlinedIcon fontSize="small" />{t("visits.cancelVisit")}</MenuItem>
     </Menu>

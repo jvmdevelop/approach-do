@@ -236,7 +236,7 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
     if (!/^7\d{10}$/.test(phone)) return fail(400, "invalid_phone");
     if (!/^\d{12}$/.test(String(input.iin))) return fail(400, "invalid_iin");
     if (registered.has(`${clinic.clinic.id}:${phone}`) || clinic.patients.some((p) => normalizePhone(p.phone ?? "") === phone)) return fail(409, "account_exists");
-    if (clinic.patients.some((p) => p.iin === input.iin)) return fail(409, "patient_phone_mismatch");
+    if (clinic.patients.some((p) => p.iin === input.iin)) return fail(409, "patient_known");
     const fio = String(input.fio).trim().replace(/\s+/g, " ");
     const patient: Patient = { id: nextId++, branch_id: Number(input.branch_id), fio, dob: String(input.dob).split("-").reverse().join("."), sex: Number(input.sex), phone: `+${phone}`, iin: String(input.iin), online_access: 1 };
     clinic.patients.push(patient);
@@ -266,6 +266,13 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
     if (path === "/api/me/payments") return ok(clinic.payments.filter((p) => p.client_id === me));
     if (path === "/api/me/checks") return ok(clinic.checks.filter((c) => c.patient_id === me));
     if (path === "/api/me/appointments" && method === "POST") return booking(clinic, input, me);
+    const confirm = path.match(/^\/api\/me\/appointments\/(\d+)\/confirm$/);
+    if (confirm && method === "POST") {
+      const record = clinic.journal.find((r) => r.id === Number(confirm[1]) && r.patient_id === me);
+      if (!record) return fail(404, "not_found");
+      record.confirmed = true;
+      return ok({ ok: true });
+    }
     const cancel = path.match(/^\/api\/me\/appointments\/(\d+)$/);
     if (cancel && method === "DELETE") {
       const record = clinic.journal.find((r) => r.id === Number(cancel[1]) && r.patient_id === me);
@@ -300,6 +307,11 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
       const seeing: Seeing = { id: nextId++, patient_id: patientId, user_id: me, create_date: Math.floor(Date.now() / 1000), status: 1, branch_id: 0, local: true, details };
       clinic.seeings.push(seeing);
       return ok(seeing);
+    }
+    const passwordMatch = path.match(/^\/api\/doctor\/patients\/(\d+)\/password$/);
+    if (passwordMatch && method === "POST") {
+      const patient = clinic.patients.find((p) => p.id === Number(passwordMatch[1]) && relates(clinic, me, p.id));
+      return patient ? ok({ login: normalizePhone(patient.phone ?? ""), password: "demo1234" }) : fail(403, "forbidden");
     }
     const patientMatch = path.match(/^\/api\/doctor\/patients\/(\d+)(\/visits|\/seeings)?$/);
     if (patientMatch) {

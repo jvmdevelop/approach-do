@@ -30,6 +30,7 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
 
   const clinicList = clinics.data ?? [];
   const clinic = clinicList.find((item) => item.id === clinicId) ?? clinicList[0];
@@ -90,7 +91,11 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
         : <TextField fullWidth required name="username" label={t("auth.login")} autoComplete="username" autoCapitalize="none" value={identifier} onChange={(event) => setIdentifier(event.target.value)} error={Boolean(identifierError)} helperText={identifierError || " "} />}
       <TextField fullWidth required name="password" type={passwordVisible ? "text" : "password"} label={t("auth.password")} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} error={Boolean(passwordError)} helperText={passwordError || " "} sx={{ mt: "0 !important" }}
         slotProps={{ input: { endAdornment: <InputAdornment position="end"><IconButton edge="end" onClick={() => setPasswordVisible((value) => !value)} aria-label={passwordVisible ? t("auth.hidePassword") : t("auth.showPassword")}>{passwordVisible ? <VisibilityOffOutlinedIcon fontSize="small" /> : <VisibilityOutlinedIcon fontSize="small" />}</IconButton></InputAdornment> } }} />
-      <FormControlLabel sx={{ mr: 0, mt: "0 !important" }} control={<Checkbox checked={remember} onChange={(event) => setRemember(event.target.checked)} size="small" />} label={<Typography variant="body2">{t("auth.remember")}</Typography>} />
+      <Box sx={{ mt: "0 !important", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <FormControlLabel sx={{ mr: 0 }} control={<Checkbox checked={remember} onChange={(event) => setRemember(event.target.checked)} size="small" />} label={<Typography variant="body2">{t("auth.remember")}</Typography>} />
+        {role === "patient" && <Button size="small" variant="text" onClick={() => setForgotOpen((value) => !value)}>{t("auth.forgot")}</Button>}
+      </Box>
+      {role === "patient" && forgotOpen && <Alert severity="info">{t("auth.forgotText")}</Alert>}
       {error && <Alert severity="error">{error}</Alert>}
       <Button type="submit" variant="contained" size="large" disableElevation fullWidth loading={pending} disabled={!clinic} sx={{ mt: 1 }}>{t("auth.submit")}</Button>
       {role === "patient" && <Button variant="text" onClick={onFirstVisit} sx={{ mt: "8px !important" }}>{t("guest.cta")}</Button>}

@@ -2,7 +2,7 @@ use std::process::ExitCode;
 
 use mydoc_gateway::{
     app, auth, demo,
-    config::{Clinics, Config},
+    config::{Clinics, Config, DoctorSeed},
     state::{AppState, query},
     store::{NewUser, Role, Store},
 };
@@ -42,7 +42,10 @@ async fn run(config: Config, args: &[String]) -> Result<(), String> {
     }
     let state = AppState::new(clinics, store, config.source_id);
     match args.first().map(String::as_str) {
-        None | Some("serve") => serve(state, &config).await,
+        None | Some("serve") => {
+            seed_doctors(&state, &config).await;
+            serve(state, &config).await
+        }
         Some("clinics") => {
             for clinic in state.clinics.list() {
                 println!("{}\t{}", clinic.id, clinic.name);
@@ -52,6 +55,31 @@ async fn run(config: Config, args: &[String]) -> Result<(), String> {
         Some("user") => user(state, &args[1..]).await,
         Some(other) => Err(format!("unknown command: {other}")),
     }
+}
+
+async fn seed_doctors(state: &AppState, config: &Config) {
+    for doctor in &config.doctors {
+        if let Err(error) = seed_doctor(state, doctor).await {
+            tracing::warn!(login = doctor.login, %error, "doctor was not created");
+        }
+    }
+}
+
+async fn seed_doctor(state: &AppState, doctor: &DoctorSeed) -> Result<(), String> {
+    state.clinic(&doctor.clinic).map_err(|_| format!("unknown clinic {}", doctor.clinic))?;
+    let hash = auth::hash_password(&doctor.password);
+    if let Some(user) = state.store.find_user(&doctor.clinic, Role::Doctor, &doctor.login).map_err(|e| e.to_string())? {
+        if !auth::verify_password(&doctor.password, &user.password_hash) {
+            state.store.set_password(user.id, &hash).map_err(|e| e.to_string())?;
+        }
+        return Ok(());
+    }
+    let (person_id, name, branch_id) = resolve_person(state, &doctor.clinic, Role::Doctor, &doctor.login, &[]).await?;
+    state
+        .store
+        .insert_user(NewUser { clinic: &doctor.clinic, role: Role::Doctor, login: &doctor.login, person_id, name: &name, branch_id, password_hash: &hash })
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 async fn serve(state: AppState, config: &Config) -> Result<(), String> {

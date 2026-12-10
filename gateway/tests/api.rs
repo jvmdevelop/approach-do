@@ -86,7 +86,7 @@ async fn fake_post_appointment(State(fake): State<Arc<Fake>>, Json(body): Json<V
     fake.hit("post_appointments");
     *fake.last_body.lock().unwrap() = Some(body.clone());
     let patient_id = body["cl_id"].as_u64().unwrap_or(900);
-    ok(json!({ "id": 800, "day": body["day"], "time_from": body["time_from"], "time_to": "10:30", "master_id": body["master_id"], "patient_id": patient_id, "is_new_patient": body.get("cl_id").is_none(), "total_cost": 9000, "duration": 1800 }))
+    ok(json!({ "id": 800, "day": body["day"], "time_from": body["time_from"], "time_to": "10:30", "master_id": body["master_id"], "patient_id": patient_id, "is_new_patient": body.get("cl_id").is_none() && body["cl_phone"] != json!("77059990000"), "total_cost": 9000, "duration": 1800 }))
 }
 
 async fn fake_delete_appointment(State(fake): State<Arc<Fake>>, Path(id): Path<u64>, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
@@ -244,9 +244,17 @@ async fn first_booking_creates_account_and_blocks_takeover() {
 
     assert_eq!(register("+7 705 000 11 22", "900515300999").await.unwrap().status().as_u16(), 409);
 
-    let takeover = register("+7 707 999 88 77", "920411400123").await.unwrap();
-    assert_eq!(takeover.status().as_u16(), 409);
-    assert_eq!(takeover.json::<Value>().await.unwrap()["error"], json!("patient_phone_mismatch"));
+    for phone in ["+7 707 999 88 77", "+7 702 444 55 66"] {
+        let sent = h.fake.count("post_appointments");
+        let takeover = register(phone, "850930300456").await.unwrap();
+        assert_eq!(takeover.status().as_u16(), 409);
+        assert_eq!(takeover.json::<Value>().await.unwrap()["error"], json!("patient_known"));
+        assert_eq!(h.fake.count("post_appointments"), sent);
+    }
+
+    let matched = register("+7 705 999 00 00", "900515300888").await.unwrap();
+    assert_eq!(matched.json::<Value>().await.unwrap()["error"], json!("patient_known"));
+    assert_eq!(h.fake.count("delete_appointments"), 1);
 }
 
 #[tokio::test]
@@ -381,4 +389,54 @@ async fn demo_clinic_books_persists_and_stays_separate() {
     assert!(seen(&get(&restarted, &doctor, &path).await));
     let other = login(&restarted, "doctor", "li").await;
     assert!(!seen(&get(&restarted, &other, &path).await));
+}
+
+#[tokio::test]
+async fn patient_confirms_visit_and_doctor_sees_it() {
+    use mydoc_gateway::demo;
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::in_memory().unwrap();
+    demo::seed_users(&store).unwrap();
+    let (clinic, client) = demo::start("Тест", dir.path().join("demo.json")).await.unwrap();
+    let base = spawn(app(AppState::new(Clinics::from_clients(vec![(clinic, client)]), store, None), &[])).await;
+    let http = reqwest::Client::new();
+    let login = async |role: &str, login: &str| {
+        let body: Value = http.post(format!("{base}/api/auth/login")).json(&json!({ "clinic": "demo", "role": role, "login": login, "password": demo::PASSWORD })).send().await.unwrap().json().await.unwrap();
+        body["token"].as_str().unwrap().to_owned()
+    };
+    let get = async |token: &str, path: &str| http.get(format!("{base}{path}")).bearer_auth(token).send().await.unwrap().json::<Value>().await.unwrap();
+    let confirm = async |token: &str, id: u64| http.post(format!("{base}/api/me/appointments/{id}/confirm")).bearer_auth(token).send().await.unwrap().status().as_u16();
+    let patient = login("patient", "77010000001").await;
+    let doctor = login("doctor", "isaeva").await;
+
+    let visits = get(&patient, "/api/me/visits").await;
+    let visit = visits.as_array().unwrap().iter().find(|v| v["id"] == json!(4001)).unwrap().clone();
+    let path = format!("/api/doctor/schedule?day={}", mydoc_gateway::requests::iso_day(visit["day"].as_i64().unwrap()));
+    let seen = |schedule: &Value| schedule["records"].as_array().unwrap().iter().find(|r| r["id"] == json!(4001)).unwrap()["confirmed"].clone();
+    assert_eq!(seen(&get(&doctor, &path).await), Value::Null);
+
+    assert_eq!(confirm(&patient, 4001).await, 200);
+    assert_eq!(seen(&get(&doctor, &path).await), json!(true));
+    assert_eq!(confirm(&patient, 4002).await, 409);
+    assert_eq!(confirm(&patient, 4005).await, 404);
+    assert_eq!(confirm(&doctor, 4001).await, 403);
+}
+
+#[tokio::test]
+async fn doctor_issues_password_only_to_own_patient() {
+    let h = Harness::new().await;
+    let patient = h.token("patient", "77011112233", "patient-pass").await;
+    let doctor = h.token("doctor", "akhmetova", "doctor-pass").await;
+    let issue = async |token: &str, id: u64| {
+        let response = h.http.post(format!("{}/api/doctor/patients/{id}/password", h.base)).bearer_auth(token).send().await.unwrap();
+        (response.status().as_u16(), response.json::<Value>().await.unwrap())
+    };
+    assert_eq!(issue(&doctor, OTHER_PATIENT).await.0, 403);
+    assert_eq!(issue(&patient, MY_PATIENT).await.0, 403);
+
+    let (status, issued) = issue(&doctor, MY_PATIENT).await;
+    assert_eq!((status, &issued["login"]), (200, &json!("77011112233")));
+    assert_eq!(h.get(&patient, "/api/auth/me").await.0, 401);
+    assert_eq!(h.login("patient", "77011112233", "patient-pass").await.0, 401);
+    assert_eq!(h.login("patient", "77011112233", issued["password"].as_str().unwrap()).await.0, 200);
 }

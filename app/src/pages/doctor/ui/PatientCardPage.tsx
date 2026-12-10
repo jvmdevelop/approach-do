@@ -11,6 +11,7 @@ import { useActiveSession } from "../../../entities/session/model/session";
 import { usePatient, useServiceNames, useStaffNames } from "../../../entities/clinic/model/directory";
 import { VisitCard } from "../../../entities/visit/ui/VisitCard";
 import { ProtocolEditor } from "../../../features/protocol/ui/ProtocolEditor";
+import { IssuePassword } from "../../../features/patient-access/ui/IssuePassword";
 import type { Seeing } from "../../../shared/api/types";
 import { SeeingCard } from "../../../entities/seeing/ui/SeeingCard";
 
@@ -47,6 +48,7 @@ export function PatientCardPage({ patientId, onBack }: { patientId: number; onBa
           <Field label={t("doctor.phone")} value={patient.data.phone ?? "-"} />
           <Field label={t("doctor.iin")} value={maskIin(patient.data.iin)} />
         </Box>
+        <IssuePassword patientId={patientId} patientName={patient.data.fio} />
       </Card>}
 
     <SectionTitle aside={<Button size="small" startIcon={<NoteAddOutlinedIcon />} disabled={!patient.data} onClick={() => setEditing("new")}>{t("doctor.newProtocol")}</Button>}>

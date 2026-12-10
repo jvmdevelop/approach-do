@@ -1,4 +1,4 @@
-use std::{path::Path, sync::Mutex};
+use std::{collections::HashSet, path::Path, sync::Mutex};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -135,6 +135,13 @@ CREATE TABLE IF NOT EXISTS protocols (
   updated_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 CREATE INDEX IF NOT EXISTS protocols_patient ON protocols(clinic, patient_id);
+CREATE TABLE IF NOT EXISTS confirmations (
+  clinic TEXT NOT NULL,
+  record_id INTEGER NOT NULL,
+  day INTEGER NOT NULL,
+  timefrom INTEGER NOT NULL,
+  PRIMARY KEY (clinic, record_id)
+);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
 ";
 
@@ -189,6 +196,19 @@ const PROTOCOL_COLUMNS: &str = "id, patient_id, doctor_id, sections, created_at"
 const REQUEST_COLUMNS: &str = "id, patient_id, branch_id, master_id, day, timefrom, timeto, details, rec_status";
 
 impl Store {
+    pub fn confirm_visit(&self, clinic: &str, record_id: u64, day: i64, timefrom: i64) -> rusqlite::Result<()> {
+        let db = self.db.lock().expect("db lock");
+        db.execute("INSERT OR REPLACE INTO confirmations (clinic, record_id, day, timefrom) VALUES (?1, ?2, ?3, ?4)", params![clinic, record_id as i64, day, timefrom])?;
+        Ok(())
+    }
+
+    pub fn confirmations(&self, clinic: &str) -> rusqlite::Result<HashSet<(u64, i64, i64)>> {
+        let db = self.db.lock().expect("db lock");
+        let mut statement = db.prepare("SELECT record_id, day, timefrom FROM confirmations WHERE clinic = ?1")?;
+        let rows = statement.query_map(params![clinic], |row| Ok((row.get::<_, i64>(0)? as u64, row.get(1)?, row.get(2)?)))?;
+        rows.collect()
+    }
+
     pub fn insert_protocol(&self, clinic: &str, patient_id: u64, doctor_id: u64, sections: &[Section]) -> rusqlite::Result<Value> {
         let db = self.db.lock().expect("db lock");
         db.query_row(

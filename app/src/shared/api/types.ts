@@ -73,6 +73,7 @@ export type JournalRecord = {
   rec_status: number;
   branch_id: number;
   request?: boolean;
+  confirmed?: boolean;
   details: JournalDetail[];
 };
 
@@ -137,6 +138,8 @@ export type SessionUser = { role: Role; clinic: Clinic; personId: number; name: 
 export type AuthResult = { token: string; user: SessionUser };
 
 export type RegisterResult = AuthResult & { password: string; appointment: CreatedAppointment };
+
+export type IssuedPassword = { login: string; password: string };
 
 export type Schedule = { records: JournalRecord[]; worktime: WorkTime[] };
 
