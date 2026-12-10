@@ -716,3 +716,39 @@ async fn doctor_issues_password_only_to_own_patient() {
         200
     );
 }
+
+#[tokio::test]
+async fn registration_attempts_are_limited() {
+    let h = Harness::new().await;
+    let attempt = async || {
+        let response = h
+            .http
+            .post(format!("{}/api/auth/register", h.base))
+            .json(&json!({
+                "clinic": "clinic-1", "branch_id": 1, "master_id": DOCTOR, "service_ids": "101", "day": "2026-12-12",
+                "time_from": "11:00", "fio": "Новый Пациент", "dob": "1985-09-30", "sex": 1, "phone": "+7 707 999 88 77",
+                "iin": "850930300456",
+            }))
+            .send()
+            .await
+            .unwrap();
+        response.status().as_u16()
+    };
+    for _ in 0..10 {
+        assert_eq!(attempt().await, 409);
+    }
+    assert_eq!(attempt().await, 429);
+}
+
+#[tokio::test]
+async fn patient_card_reads_the_journal_once() {
+    let h = Harness::new().await;
+    let doctor = h.token("doctor", "akhmetova", "doctor-pass").await;
+    for path in ["", "/visits", "/seeings"] {
+        let (status, _) = h
+            .get(&doctor, &format!("/api/doctor/patients/{MY_PATIENT}{path}"))
+            .await;
+        assert_eq!(status, 200);
+    }
+    assert_eq!(h.fake.count("journal"), 1);
+}

@@ -55,7 +55,7 @@ async fn clinics(State(state): State<AppState>) -> Json<Value> {
 async fn public_branches(State(state): State<AppState>, Path(clinic): Path<String>) -> AppResult<Json<Value>> {
     Ok(Json(
         state
-            .cached(&clinic, "branches", query([("limit", "100".into())]), MIN * 10)
+            .directory(&clinic, "branches", query([("limit", "100".into())]))
             .await?,
     ))
 }
@@ -132,11 +132,10 @@ async fn dir_services(
 ) -> AppResult<Json<Value>> {
     Ok(Json(
         state
-            .cached(
+            .directory(
                 &current.user.clinic,
                 "services",
                 query([("branch_id", q.branch_id.to_string()), ("limit", "100".into())]),
-                MIN * 10,
             )
             .await?,
     ))
@@ -144,12 +143,7 @@ async fn dir_services(
 
 async fn dir_staff(State(state): State<AppState>, current: CurrentUser) -> AppResult<Json<Value>> {
     let users = state
-        .cached(
-            &current.user.clinic,
-            "users",
-            query([("limit", "100".into())]),
-            MIN * 10,
-        )
+        .directory(&current.user.clinic, "users", query([("limit", "100".into())]))
         .await?;
     let public: Vec<Value> = users
         .as_array()

@@ -1,7 +1,10 @@
 use std::{
     collections::HashMap,
     future::Future,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -11,7 +14,33 @@ use tokio::sync::OnceCell;
 struct Slot {
     created: Instant,
     ttl: Duration,
+    stale: Duration,
+    refreshing: AtomicBool,
     cell: OnceCell<Value>,
+}
+
+impl Slot {
+    fn new(ttl: Duration, stale: Duration, cell: OnceCell<Value>) -> Arc<Self> {
+        Arc::new(Self {
+            created: Instant::now(),
+            ttl,
+            stale,
+            refreshing: AtomicBool::new(false),
+            cell,
+        })
+    }
+
+    fn is_fresh(&self) -> bool {
+        self.created.elapsed() < self.ttl
+    }
+
+    fn is_expired(&self) -> bool {
+        self.created.elapsed() >= self.ttl + self.stale
+    }
+
+    fn start_refresh(&self) -> bool {
+        !self.refreshing.swap(true, Ordering::SeqCst)
+    }
 }
 
 #[derive(Default)]
@@ -25,20 +54,55 @@ impl Cache {
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<Value, E>>,
     {
+        self.load(key, ttl, Duration::ZERO, load).await
+    }
+
+    pub async fn get_or_refresh<F, Fut, E>(
+        self: &Arc<Self>,
+        key: String,
+        ttl: Duration,
+        stale: Duration,
+        load: F,
+    ) -> Result<Value, E>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<Value, E>> + Send + 'static,
+        E: Send,
+    {
+        let Some((slot, value)) = self.stale_value(&key) else {
+            return self.load(key, ttl, stale, load).await;
+        };
+        if slot.start_refresh() {
+            let cache = Arc::clone(self);
+            let loading = load();
+            tokio::spawn(async move {
+                match loading.await {
+                    Ok(value) => cache.replace(&key, &slot, Slot::new(ttl, stale, OnceCell::from(value))),
+                    Err(_) => slot.refreshing.store(false, Ordering::SeqCst),
+                }
+            });
+        }
+        Ok(value)
+    }
+
+    pub fn sweep(&self) {
+        self.slots
+            .lock()
+            .expect("cache lock")
+            .retain(|_, slot| !slot.is_expired());
+    }
+
+    async fn load<F, Fut, E>(&self, key: String, ttl: Duration, stale: Duration, load: F) -> Result<Value, E>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<Value, E>>,
+    {
         let slot = {
             let mut slots = self.slots.lock().expect("cache lock");
-            let fresh = slots
-                .get(&key)
-                .filter(|slot| slot.created.elapsed() < slot.ttl)
-                .cloned();
-            match fresh {
-                Some(slot) => slot,
+            match slots.get(&key).filter(|slot| slot.is_fresh()) {
+                Some(slot) => Arc::clone(slot),
                 None => {
-                    let slot = Arc::new(Slot {
-                        created: Instant::now(),
-                        ttl,
-                        cell: OnceCell::new(),
-                    });
+                    let slot = Slot::new(ttl, stale, OnceCell::new());
                     slots.insert(key.clone(), Arc::clone(&slot));
                     slot
                 }
@@ -54,6 +118,19 @@ impl Cache {
         result
     }
 
+    fn stale_value(&self, key: &str) -> Option<(Arc<Slot>, Value)> {
+        let slots = self.slots.lock().expect("cache lock");
+        let slot = slots.get(key).filter(|slot| !slot.is_fresh() && !slot.is_expired())?;
+        Some((Arc::clone(slot), slot.cell.get()?.clone()))
+    }
+
+    fn replace(&self, key: &str, old: &Arc<Slot>, new: Arc<Slot>) {
+        let mut slots = self.slots.lock().expect("cache lock");
+        if slots.get(key).is_some_and(|current| Arc::ptr_eq(current, old)) {
+            slots.insert(key.to_owned(), new);
+        }
+    }
+
     pub fn invalidate_prefix(&self, prefix: &str) {
         self.slots
             .lock()
@@ -65,7 +142,7 @@ impl Cache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
 
     #[tokio::test]
     async fn concurrent_misses_load_once_and_errors_are_not_cached() {
@@ -102,5 +179,47 @@ mod tests {
             })
             .await;
         assert_eq!(ok, Ok(Value::from(2)));
+    }
+
+    async fn read(cache: &Arc<Cache>, value: u64, ttl: u64, stale: u64) -> Value {
+        cache
+            .get_or_refresh(
+                "k".into(),
+                Duration::from_millis(ttl),
+                Duration::from_millis(stale),
+                move || async move { Ok::<_, ()>(Value::from(value)) },
+            )
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn stale_value_is_served_while_refreshing() {
+        let cache = Arc::new(Cache::default());
+        assert_eq!(read(&cache, 1, 0, 60_000).await, 1);
+        assert_eq!(read(&cache, 2, 60_000, 60_000).await, 1);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(read(&cache, 3, 60_000, 60_000).await, 2);
+    }
+
+    #[tokio::test]
+    async fn refresh_does_not_restore_invalidated_value() {
+        let cache = Arc::new(Cache::default());
+        read(&cache, 1, 0, 60_000).await;
+        read(&cache, 2, 60_000, 60_000).await;
+        cache.invalidate_prefix("k");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(read(&cache, 3, 60_000, 60_000).await, 3);
+    }
+
+    #[tokio::test]
+    async fn sweep_drops_expired_values() {
+        let cache = Arc::new(Cache::default());
+        read(&cache, 1, 10, 0).await;
+        cache.sweep();
+        assert_eq!(cache.slots.lock().unwrap().len(), 1);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        cache.sweep();
+        assert!(cache.slots.lock().unwrap().is_empty());
     }
 }

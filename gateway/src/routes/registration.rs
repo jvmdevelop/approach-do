@@ -1,4 +1,6 @@
-use axum::{Json, Router, extract::State, routing::post};
+use std::time::Duration;
+
+use axum::{Json, Router, extract::State, http::HeaderMap, routing::post};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -12,10 +14,15 @@ use super::{
 use crate::{
     auth,
     error::{AppError, AppResult},
+    limit::client_ip,
     requests,
     state::{AppState, query},
     store::{NewPatient, NewUser, Role},
 };
+
+const LIMIT_WINDOW: Duration = Duration::from_secs(5 * 60);
+const MAX_PER_ADDRESS: u32 = 10;
+const MAX_PER_CLINIC: u32 = 30;
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new().route("/api/auth/register", post(register))
@@ -57,9 +64,14 @@ impl RegisterBody {
     }
 }
 
-async fn register(State(state): State<AppState>, Json(body): Json<RegisterBody>) -> AppResult<Json<Value>> {
+async fn register(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<RegisterBody>,
+) -> AppResult<Json<Value>> {
     state.clinic(&body.clinic)?;
     let applicant = body.applicant()?;
+    check_limit(&state, &body.clinic, client_ip(&headers))?;
     if state
         .store
         .find_user(&body.clinic, Role::Patient, &applicant.phone)?
@@ -80,6 +92,15 @@ async fn register(State(state): State<AppState>, Json(body): Json<RegisterBody>)
         book_request(&state, &body, &applicant).await?
     };
     Ok(Json(open_account(&state, &body, &applicant, appointment).await?))
+}
+
+fn check_limit(state: &AppState, clinic: &str, ip: &str) -> AppResult<()> {
+    let allowed = |key: String, max| state.registrations.allow(key, max, LIMIT_WINDOW);
+    if allowed(format!("{clinic}:{ip}"), MAX_PER_ADDRESS) && allowed(clinic.to_owned(), MAX_PER_CLINIC) {
+        Ok(())
+    } else {
+        Err(AppError::Locked)
+    }
 }
 
 async fn book_request(state: &AppState, body: &RegisterBody, applicant: &Applicant) -> AppResult<Value> {

@@ -114,11 +114,10 @@ async fn journal(state: &AppState, clinic: &str) -> AppResult<Value> {
 
 async fn services(state: &AppState, clinic: &str, branch_id: u64) -> AppResult<Vec<Value>> {
     let all = state
-        .cached_all(
+        .directory(
             clinic,
             "services",
             query([("branch_id", branch_id.to_string()), ("limit", "100".into())]),
-            MIN * 10,
         )
         .await?;
     Ok(rows(&all)
@@ -147,7 +146,7 @@ fn masters_for(journal: &Value, branch_id: u64, ids: &[u64]) -> BTreeSet<u64> {
 pub async fn catalog(state: &AppState, clinic: &str, branch_id: u64) -> AppResult<Value> {
     let journal = journal(state, clinic).await?;
     let categories = state
-        .cached(clinic, "servicecategories", query([("limit", "100".into())]), MIN * 10)
+        .directory(clinic, "servicecategories", query([("limit", "100".into())]))
         .await?;
     let items: Vec<Value> = services(state, clinic, branch_id)
         .await?
@@ -168,9 +167,9 @@ pub async fn staff(state: &AppState, clinic: &str, branch_id: u64, service_ids: 
     let ids = parse_ids(service_ids);
     let masters = masters_for(&journal(state, clinic).await?, branch_id, &ids);
     let list = || query([("limit", "100".into())]);
-    let users = state.cached_all(clinic, "users", list(), MIN * 10).await?;
-    let links = state.cached_all(clinic, "userpositions", list(), MIN * 10).await?;
-    let positions = state.cached_all(clinic, "positions", list(), MIN * 10).await?;
+    let users = state.directory(clinic, "users", list()).await?;
+    let links = state.directory(clinic, "userpositions", list()).await?;
+    let positions = state.directory(clinic, "positions", list()).await?;
     let known = services(state, clinic, branch_id).await?;
     let chosen: Vec<&Value> = known
         .iter()

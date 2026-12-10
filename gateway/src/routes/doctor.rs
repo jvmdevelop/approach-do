@@ -88,22 +88,21 @@ pub(super) async fn authorize_patient(state: &AppState, current: &CurrentUser, p
     if is_local(patient_id) {
         return Err(AppError::Forbidden);
     }
-    let relation = state
-        .cached(
-            &user.clinic,
-            "journal",
-            query([
-                ("patient_id", patient_id.to_string()),
-                ("master_id", user.person_id.to_string()),
-                ("limit", "1".into()),
-            ]),
-            MIN * 5,
-        )
-        .await?;
-    if relation.as_array().is_none_or(|items| items.is_empty()) {
+    let visits = patient_journal(state, &user.clinic, patient_id).await?;
+    let treated = visits
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|visit| visit["master_id"].as_u64() == Some(user.person_id));
+    if !treated {
         return Err(AppError::Forbidden);
     }
     Ok(user.clinic.clone())
+}
+
+async fn patient_journal(state: &AppState, clinic: &str, patient_id: u64) -> AppResult<Value> {
+    let visits = query([("patient_id", patient_id.to_string()), ("limit", "100".into())]);
+    state.cached_all(clinic, "journal", visits, MIN).await
 }
 
 async fn find_patient(state: &AppState, clinic: &str, id: u64) -> AppResult<Value> {
@@ -176,14 +175,7 @@ async fn doctor_patient_visits(
     let mut visits = if is_local(id) {
         json!([])
     } else {
-        state
-            .cached_all(
-                &clinic,
-                "journal",
-                query([("patient_id", id.to_string()), ("limit", "100".into())]),
-                HALF_MINUTE,
-            )
-            .await?
+        patient_journal(&state, &clinic, id).await?
     };
     extend(&mut visits, state.store.patient_requests(&clinic, id)?);
     mark_confirmed(&state, &clinic, &mut visits)?;

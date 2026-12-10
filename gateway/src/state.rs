@@ -9,9 +9,14 @@ use crate::{
     cache::Cache,
     config::{Clinic, Clinics},
     error::{AppError, AppResult},
+    limit::RateLimit,
     mydoc::{MyDocClient, Query},
     store::{Role, Store, User},
 };
+
+const DIRECTORY_TTL: Duration = Duration::from_secs(10 * 60);
+const DIRECTORY_STALE: Duration = Duration::from_secs(12 * 3600);
+const WARM_UP_EVERY: u32 = 20;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -19,6 +24,7 @@ pub struct AppState {
     pub store: Arc<Store>,
     pub cache: Arc<Cache>,
     pub throttle: Arc<Throttle>,
+    pub registrations: Arc<RateLimit>,
     pub source_id: Option<u64>,
 }
 
@@ -37,6 +43,7 @@ impl AppState {
             store: Arc::new(store),
             cache: Arc::new(Cache::default()),
             throttle: Arc::new(Throttle::default()),
+            registrations: Arc::new(RateLimit::default()),
             source_id,
         }
     }
@@ -51,14 +58,7 @@ impl AppState {
 
     pub async fn cached(&self, clinic: &str, path: &str, query: Query, ttl: Duration) -> AppResult<Value> {
         let client = self.client(clinic)?;
-        let key = format!(
-            "{clinic}:{path}?{}",
-            query
-                .iter()
-                .map(|(k, v)| format!("{k}={v}"))
-                .collect::<Vec<_>>()
-                .join("&")
-        );
+        let key = cache_key(clinic, path, "", &query);
         Ok(self
             .cache
             .get_or_load(key, ttl, || async move { client.get(path, &query).await })
@@ -67,18 +67,63 @@ impl AppState {
 
     pub async fn cached_all(&self, clinic: &str, path: &str, query: Query, ttl: Duration) -> AppResult<Value> {
         let client = self.client(clinic)?;
-        let key = format!(
-            "{clinic}:{path}?all&{}",
-            query
-                .iter()
-                .map(|(k, v)| format!("{k}={v}"))
-                .collect::<Vec<_>>()
-                .join("&")
-        );
+        let key = cache_key(clinic, path, "all&", &query);
         Ok(self
             .cache
             .get_or_load(key, ttl, || async move { client.get_all(path, &query).await })
             .await?)
+    }
+
+    pub async fn directory(&self, clinic: &str, path: &'static str, query: Query) -> AppResult<Value> {
+        let client = self.client(clinic)?;
+        let key = cache_key(clinic, path, "all&", &query);
+        let load = move || async move { client.get_all(path, &query).await };
+        Ok(self
+            .cache
+            .get_or_refresh(key, DIRECTORY_TTL, DIRECTORY_STALE, load)
+            .await?)
+    }
+
+    pub async fn maintain(self) {
+        let mut minute = tokio::time::interval(Duration::from_secs(60));
+        for tick in (0..u32::MAX).cycle() {
+            minute.tick().await;
+            self.cache.sweep();
+            self.throttle.sweep();
+            if tick % WARM_UP_EVERY == 0 {
+                self.warm_up().await;
+            }
+        }
+    }
+
+    async fn warm_up(&self) {
+        for clinic in self.clinics.list() {
+            if let Err(error) = self.load_directories(&clinic.id).await {
+                tracing::warn!(clinic = clinic.id, ?error, "warm up failed");
+            }
+        }
+    }
+
+    async fn load_directories(&self, clinic: &str) -> AppResult<()> {
+        let page = || query([("limit", "100".into())]);
+        let branches = self.directory(clinic, "branches", page()).await?;
+        for path in ["users", "userpositions", "positions", "servicecategories"] {
+            self.directory(clinic, path, page()).await?;
+        }
+        for id in branches
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|b| b["id"].as_u64())
+        {
+            self.directory(
+                clinic,
+                "services",
+                query([("branch_id", id.to_string()), ("limit", "100".into())]),
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     pub async fn fresh(&self, clinic: &str, path: &str, query: Query) -> AppResult<Value> {
@@ -127,6 +172,11 @@ impl AppState {
         };
         Ok((country, source))
     }
+}
+
+fn cache_key(clinic: &str, path: &str, kind: &str, query: &Query) -> String {
+    let query: Vec<String> = query.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    format!("{clinic}:{path}?{kind}{}", query.join("&"))
 }
 
 #[derive(Serialize)]

@@ -84,6 +84,13 @@ impl Throttle {
         entry.1 = Instant::now();
     }
 
+    pub fn sweep(&self) {
+        self.failures
+            .lock()
+            .expect("throttle lock")
+            .retain(|_, (_, since)| since.elapsed() < LOCKOUT);
+    }
+
     pub fn reset(&self, key: &str) {
         self.failures.lock().expect("throttle lock").remove(key);
     }

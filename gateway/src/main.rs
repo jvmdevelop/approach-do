@@ -112,6 +112,7 @@ async fn serve(state: AppState, config: &Config) -> Result<(), String> {
         .await
         .map_err(|e| format!("bind {}: {e}", config.bind))?;
     tracing::info!("gateway listening on {}", config.bind);
+    tokio::spawn(state.clone().maintain());
     axum::serve(listener, app(state, &config.cors_origins))
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
