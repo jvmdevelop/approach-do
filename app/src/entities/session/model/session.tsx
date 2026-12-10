@@ -21,7 +21,13 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 
 function isSession(value: unknown): value is Session {
   const v = value as Session;
-  return Boolean(v) && (v.role === "patient" || v.role === "doctor") && typeof v.personId === "number" && typeof v.clinic?.id === "string" && typeof v.token === "string";
+  return (
+    Boolean(v) &&
+    (v.role === "patient" || v.role === "doctor") &&
+    typeof v.personId === "number" &&
+    typeof v.clinic?.id === "string" &&
+    typeof v.token === "string"
+  );
 }
 
 function restore(): Session | null {
@@ -66,7 +72,10 @@ export function SessionProvider({ children }: PropsWithChildren) {
   }, []);
 
   const signOut = useCallback(() => {
-    void api.logout().catch(() => undefined).finally(reset);
+    void api
+      .logout()
+      .catch(() => undefined)
+      .finally(reset);
   }, [reset]);
 
   const setBranch = useCallback((branchId: number) => {

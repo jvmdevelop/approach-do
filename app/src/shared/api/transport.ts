@@ -36,10 +36,14 @@ type Raw = { status: number; body: unknown };
 
 async function send(method: Method, path: string, body: unknown): Promise<Raw> {
   if (demo) return mockRequest(method, path, body, authToken);
-  if (isTauri) return invoke<Raw>("gateway_request", { request: { method, path, body: body ?? null, token: authToken } });
+  if (isTauri)
+    return invoke<Raw>("gateway_request", { request: { method, path, body: body ?? null, token: authToken } });
   const response = await fetch(`${webGatewayUrl}${path}`, {
     method,
-    headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
+    headers: {
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   return { status: response.status, body: await response.json().catch(() => null) };

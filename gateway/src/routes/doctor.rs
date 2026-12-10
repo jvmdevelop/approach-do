@@ -1,0 +1,213 @@
+use axum::{
+    Json, Router,
+    extract::{Path, Query as QueryParams, State},
+    routing::{get, post},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{
+    HALF_MINUTE, MIN,
+    auth::{new_password, throttle_key},
+    extend, first,
+    input::is_date,
+    visits::mark_confirmed,
+};
+use crate::{
+    auth,
+    error::{AppError, AppResult},
+    requests::almaty_midnight,
+    state::{AppState, CurrentUser, query},
+    store::{NewUser, Role, is_local},
+};
+
+pub(super) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/doctor/schedule", get(schedule))
+        .route("/api/doctor/patients/{id}", get(doctor_patient))
+        .route("/api/doctor/patients/{id}/visits", get(doctor_patient_visits))
+        .route("/api/doctor/patients/{id}/seeings", get(doctor_patient_seeings))
+        .route("/api/doctor/patients/{id}/password", post(issue_password))
+}
+
+#[derive(Deserialize)]
+struct DayQuery {
+    day: String,
+}
+
+async fn schedule(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    QueryParams(q): QueryParams<DayQuery>,
+) -> AppResult<Json<Value>> {
+    let user = current.require(Role::Doctor)?;
+    if !is_date(&q.day) {
+        return Err(AppError::BadRequest("invalid_day"));
+    }
+    let me = user.person_id.to_string();
+    let mut records = state
+        .cached_all(
+            &user.clinic,
+            "journal",
+            query([
+                ("master_id", me.clone()),
+                ("day", q.day.clone()),
+                ("rec_status", "1".into()),
+                ("limit", "100".into()),
+            ]),
+            HALF_MINUTE,
+        )
+        .await?;
+    extend(
+        &mut records,
+        state
+            .store
+            .doctor_requests(&user.clinic, user.person_id, almaty_midnight(&q.day))?,
+    );
+    mark_confirmed(&state, &user.clinic, &mut records)?;
+    let worktime = state
+        .cached(
+            &user.clinic,
+            "worktime",
+            query([
+                ("doc_id", me),
+                ("day", almaty_midnight(&q.day).to_string()),
+                ("limit", "50".into()),
+            ]),
+            MIN * 5,
+        )
+        .await?;
+    Ok(Json(json!({ "records": records, "worktime": worktime })))
+}
+
+pub(super) async fn authorize_patient(state: &AppState, current: &CurrentUser, patient_id: u64) -> AppResult<String> {
+    let user = current.require(Role::Doctor)?;
+    if state.store.has_request(&user.clinic, patient_id, user.person_id)? {
+        return Ok(user.clinic.clone());
+    }
+    if is_local(patient_id) {
+        return Err(AppError::Forbidden);
+    }
+    let relation = state
+        .cached(
+            &user.clinic,
+            "journal",
+            query([
+                ("patient_id", patient_id.to_string()),
+                ("master_id", user.person_id.to_string()),
+                ("limit", "1".into()),
+            ]),
+            MIN * 5,
+        )
+        .await?;
+    if relation.as_array().is_none_or(|items| items.is_empty()) {
+        return Err(AppError::Forbidden);
+    }
+    Ok(user.clinic.clone())
+}
+
+async fn find_patient(state: &AppState, clinic: &str, id: u64) -> AppResult<Value> {
+    let found = if is_local(id) {
+        state.store.patient(clinic, id)?
+    } else {
+        first(
+            state
+                .cached(
+                    clinic,
+                    "patients",
+                    query([("id", id.to_string()), ("limit", "1".into())]),
+                    MIN * 5,
+                )
+                .await?,
+        )
+    };
+    found.ok_or(AppError::NotFound)
+}
+
+async fn doctor_patient(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<u64>,
+) -> AppResult<Json<Value>> {
+    let clinic = authorize_patient(&state, &current, id).await?;
+    Ok(Json(find_patient(&state, &clinic, id).await?))
+}
+
+async fn issue_password(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<u64>,
+) -> AppResult<Json<Value>> {
+    let clinic = authorize_patient(&state, &current, id).await?;
+    let patient = find_patient(&state, &clinic, id).await?;
+    let phone = auth::normalize_phone(patient["phone"].as_str().unwrap_or_default())
+        .ok_or(AppError::BadRequest("invalid_phone"))?;
+    let account = state.store.find_user(&clinic, Role::Patient, &phone)?;
+    if account.as_ref().is_some_and(|user| user.person_id != id) {
+        return Err(AppError::Conflict("phone_taken"));
+    }
+    let (password, hash) = new_password().await?;
+    match account {
+        Some(user) => state.store.set_password(user.id, &hash)?,
+        None => {
+            let name = patient["fio"].as_str().unwrap_or_default();
+            let branch_id = patient["branch_id"].as_u64();
+            state.store.insert_user(NewUser {
+                clinic: &clinic,
+                role: Role::Patient,
+                login: &phone,
+                person_id: id,
+                name,
+                branch_id,
+                password_hash: &hash,
+            })?;
+        }
+    }
+    state.throttle.reset(&throttle_key(&clinic, Role::Patient, &phone));
+    Ok(Json(json!({ "login": phone, "password": password })))
+}
+
+async fn doctor_patient_visits(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<u64>,
+) -> AppResult<Json<Value>> {
+    let clinic = authorize_patient(&state, &current, id).await?;
+    let mut visits = if is_local(id) {
+        json!([])
+    } else {
+        state
+            .cached_all(
+                &clinic,
+                "journal",
+                query([("patient_id", id.to_string()), ("limit", "100".into())]),
+                HALF_MINUTE,
+            )
+            .await?
+    };
+    extend(&mut visits, state.store.patient_requests(&clinic, id)?);
+    mark_confirmed(&state, &clinic, &mut visits)?;
+    Ok(Json(visits))
+}
+
+async fn doctor_patient_seeings(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<u64>,
+) -> AppResult<Json<Value>> {
+    let clinic = authorize_patient(&state, &current, id).await?;
+    let mut seeings = if is_local(id) {
+        json!([])
+    } else {
+        state
+            .cached_all(
+                &clinic,
+                "patientseeing",
+                query([("patient_id", id.to_string()), ("limit", "50".into())]),
+                MIN,
+            )
+            .await?
+    };
+    extend(&mut seeings, state.store.protocols(&clinic, id)?);
+    Ok(Json(seeings))
+}

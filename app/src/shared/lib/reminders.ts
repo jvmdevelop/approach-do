@@ -1,4 +1,10 @@
-import { Schedule, cancel, isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import {
+  Schedule,
+  cancel,
+  isPermissionGranted,
+  requestPermission,
+  sendNotification,
+} from "@tauri-apps/plugin-notification";
 import { isDemoMode, isTauri } from "../api/transport";
 
 export type Reminder = { key: string; at: number; title: string; body: string };
@@ -35,7 +41,13 @@ async function apply(reminders: Reminder[]) {
   if (!(await isPermissionGranted()) && (await requestPermission()) !== "granted") return;
   localStorage.setItem(STORAGE_KEY, JSON.stringify(future.map((reminder) => notificationId(reminder.key))));
   for (const { key, at, title, body } of future) {
-    sendNotification({ id: notificationId(key), title, body, autoCancel: true, schedule: Schedule.at(new Date(at * 1000), false, true) });
+    sendNotification({
+      id: notificationId(key),
+      title,
+      body,
+      autoCancel: true,
+      schedule: Schedule.at(new Date(at * 1000), false, true),
+    });
   }
 }
 

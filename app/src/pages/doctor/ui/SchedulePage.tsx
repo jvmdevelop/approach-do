@@ -20,7 +20,14 @@ type Item =
   | { kind: "now"; from: number };
 
 function buildTimeline(records: JournalRecord[], shifts: { from: number; to: number }[], now: number | null): Item[] {
-  const visits = records.map((record) => ({ kind: "visit" as const, record, from: absoluteTime(record.day, record.timefrom), to: absoluteTime(record.day, record.timeto) })).sort((a, b) => a.from - b.from);
+  const visits = records
+    .map((record) => ({
+      kind: "visit" as const,
+      record,
+      from: absoluteTime(record.day, record.timefrom),
+      to: absoluteTime(record.day, record.timeto),
+    }))
+    .sort((a, b) => a.from - b.from);
   const items: Item[] = [];
   const addFree = (from: number, to: number) => {
     for (const shift of shifts) {
@@ -54,7 +61,15 @@ function useNow() {
   return now;
 }
 
-export function SchedulePage({ day, onDayChange, onOpenPatient }: { day: number; onDayChange: (day: number) => void; onOpenPatient: (patientId: number) => void }) {
+export function SchedulePage({
+  day,
+  onDayChange,
+  onOpenPatient,
+}: {
+  day: number;
+  onDayChange: (day: number) => void;
+  onOpenPatient: (patientId: number) => void;
+}) {
   const { t, i18n } = useTranslation();
   const { session } = useActiveSession();
   const clinic = session.clinic.id;
@@ -63,42 +78,81 @@ export function SchedulePage({ day, onDayChange, onOpenPatient }: { day: number;
   const journal = { ...schedule, data: schedule.data?.records };
 
   const records = (schedule.data?.records ?? []).filter((r) => r.rec_status === 1);
-  const shifts = (schedule.data?.worktime ?? []).filter((w) => isoDay(w.day) === isoDay(day)).map((w) => ({ from: absoluteTime(day, w.time_from), to: absoluteTime(day, w.time_to) })).sort((a, b) => a.from - b.from);
+  const shifts = (schedule.data?.worktime ?? [])
+    .filter((w) => isoDay(w.day) === isoDay(day))
+    .map((w) => ({ from: absoluteTime(day, w.time_from), to: absoluteTime(day, w.time_to) }))
+    .sort((a, b) => a.from - b.from);
   const hours = shifts.length ? { from: shifts[0].from, to: shifts[shifts.length - 1].to } : null;
   const timeline = buildTimeline(records, shifts, day === almatyToday() ? now : null);
   const freeSeconds = timeline.reduce((sum, item) => sum + (item.kind === "free" ? item.to - item.from : 0), 0);
 
-  return <>
-    <DateNavigator day={day} onChange={onDayChange} />
+  return (
+    <>
+      <DateNavigator day={day} onChange={onDayChange} />
 
-    <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1.4fr 1fr", gap: 1, mt: 2.5 }}>
-      <Stat label={t("doctor.statPatients")} value={journal.data ? String(records.length) : "-"} />
-      <Stat label={t("doctor.statHours")} value={hours ? `${formatTime(hours.from, i18n.language)}-${formatTime(hours.to, i18n.language)}` : schedule.data ? t("doctor.dayOff") : "-"} small />
-      <Stat label={t("doctor.statFree")} value={hours && journal.data ? durationLabel(freeSeconds, i18n.language) : "-"} />
-    </Box>
+      <Box sx={{ display: "grid", gridTemplateColumns: "1fr 1.4fr 1fr", gap: 1, mt: 2.5 }}>
+        <Stat label={t("doctor.statPatients")} value={journal.data ? String(records.length) : "-"} />
+        <Stat
+          label={t("doctor.statHours")}
+          value={
+            hours
+              ? `${formatTime(hours.from, i18n.language)}-${formatTime(hours.to, i18n.language)}`
+              : schedule.data
+                ? t("doctor.dayOff")
+                : "-"
+          }
+          small
+        />
+        <Stat
+          label={t("doctor.statFree")}
+          value={hours && journal.data ? durationLabel(freeSeconds, i18n.language) : "-"}
+        />
+      </Box>
 
-    <Box sx={{ mt: 2.5 }}>
-      {journal.error && !journal.data ? <ErrorState error={journal.error} onRetry={journal.reload} />
-        : !journal.data ? <LoadingList rows={3} height={72} />
-        : records.length === 0 && !hours ? <EmptyState text={t("doctor.noAppointments")} />
-        : <Stack spacing={1}>{timeline.map((item) => <TimelineRow key={`${item.kind}-${item.from}`} item={item} onOpen={onOpenPatient} />)}</Stack>}
-    </Box>
-  </>;
+      <Box sx={{ mt: 2.5 }}>
+        {journal.error && !journal.data ? (
+          <ErrorState error={journal.error} onRetry={journal.reload} />
+        ) : !journal.data ? (
+          <LoadingList rows={3} height={72} />
+        ) : records.length === 0 && !hours ? (
+          <EmptyState text={t("doctor.noAppointments")} />
+        ) : (
+          <Stack spacing={1}>
+            {timeline.map((item) => (
+              <TimelineRow key={`${item.kind}-${item.from}`} item={item} onOpen={onOpenPatient} />
+            ))}
+          </Stack>
+        )}
+      </Box>
+    </>
+  );
 }
 
 function Stat({ label, value, small = false }: { label: string; value: string; small?: boolean }) {
-  return <Card sx={{ p: 1.5, minWidth: 0 }}>
-    <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>{label}</Typography>
-    <Typography noWrap sx={{ fontWeight: 700, fontSize: small ? 14.5 : 17, mt: .4, letterSpacing: "-.01em" }}>{value}</Typography>
-  </Card>;
+  return (
+    <Card sx={{ p: 1.5, minWidth: 0 }}>
+      <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+        {label}
+      </Typography>
+      <Typography noWrap sx={{ fontWeight: 700, fontSize: small ? 14.5 : 17, mt: 0.4, letterSpacing: "-.01em" }}>
+        {value}
+      </Typography>
+    </Card>
+  );
 }
 
 function TimeLabel({ from, to }: { from: number; to?: number }) {
   const { i18n } = useTranslation();
-  return <Box sx={{ width: 46, flex: "none", textAlign: "right", pt: 1.25 }}>
-    <Typography sx={{ fontSize: 13.5, fontWeight: 700, lineHeight: 1.2 }}>{formatTime(from, i18n.language)}</Typography>
-    {to !== undefined && <Typography sx={{ fontSize: 11.5, color: "text.secondary" }}>{formatTime(to, i18n.language)}</Typography>}
-  </Box>;
+  return (
+    <Box sx={{ width: 46, flex: "none", textAlign: "right", pt: 1.25 }}>
+      <Typography sx={{ fontSize: 13.5, fontWeight: 700, lineHeight: 1.2 }}>
+        {formatTime(from, i18n.language)}
+      </Typography>
+      {to !== undefined && (
+        <Typography sx={{ fontSize: 11.5, color: "text.secondary" }}>{formatTime(to, i18n.language)}</Typography>
+      )}
+    </Box>
+  );
 }
 
 function TimelineRow({ item, onOpen }: { item: Item; onOpen: (patientId: number) => void }) {
@@ -106,31 +160,99 @@ function TimelineRow({ item, onOpen }: { item: Item; onOpen: (patientId: number)
   const theme = useTheme();
 
   if (item.kind === "now") {
-    return <Stack direction="row" sx={{ alignItems: "center", gap: 1.5, py: .25 }} aria-label={t("doctor.now")}>
-      <Typography sx={{ width: 46, textAlign: "right", fontSize: 11.5, fontWeight: 700, color: "error.main" }}>{formatTime(item.from, i18n.language)}</Typography>
-      <Box sx={{ flex: 1, height: 2, bgcolor: "error.main", borderRadius: 1, position: "relative", "&::before": { content: '""', position: "absolute", left: -4, top: -3.5, width: 9, height: 9, borderRadius: "50%", bgcolor: "error.main" } }} />
-    </Stack>;
+    return (
+      <Stack direction="row" sx={{ alignItems: "center", gap: 1.5, py: 0.25 }} aria-label={t("doctor.now")}>
+        <Typography sx={{ width: 46, textAlign: "right", fontSize: 11.5, fontWeight: 700, color: "error.main" }}>
+          {formatTime(item.from, i18n.language)}
+        </Typography>
+        <Box
+          sx={{
+            flex: 1,
+            height: 2,
+            bgcolor: "error.main",
+            borderRadius: 1,
+            position: "relative",
+            "&::before": {
+              content: '""',
+              position: "absolute",
+              left: -4,
+              top: -3.5,
+              width: 9,
+              height: 9,
+              borderRadius: "50%",
+              bgcolor: "error.main",
+            },
+          }}
+        />
+      </Stack>
+    );
   }
 
   if (item.kind === "free") {
-    return <Stack direction="row" sx={{ gap: 1.5 }}>
-      <TimeLabel from={item.from} />
-      <Box sx={{ flex: 1, minWidth: 0, border: "1.5px dashed", borderColor: "divider", borderRadius: 3, px: 1.75, py: 1.25, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
-        <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: "text.secondary" }}>{t("doctor.free")}</Typography>
-        <Typography noWrap sx={{ fontSize: 13, color: "text.secondary" }}>{t("doctor.until", { time: formatTime(item.to, i18n.language) })} · {durationLabel(item.to - item.from, i18n.language)}</Typography>
-      </Box>
-    </Stack>;
+    return (
+      <Stack direction="row" sx={{ gap: 1.5 }}>
+        <TimeLabel from={item.from} />
+        <Box
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            border: "1.5px dashed",
+            borderColor: "divider",
+            borderRadius: 3,
+            px: 1.75,
+            py: 1.25,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 1,
+          }}
+        >
+          <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: "text.secondary" }}>{t("doctor.free")}</Typography>
+          <Typography noWrap sx={{ fontSize: 13, color: "text.secondary" }}>
+            {t("doctor.until", { time: formatTime(item.to, i18n.language) })} ·{" "}
+            {durationLabel(item.to - item.from, i18n.language)}
+          </Typography>
+        </Box>
+      </Stack>
+    );
   }
 
-  const accent = item.record.status === 2 ? theme.palette.success.main : item.record.status === 3 ? theme.palette.error.main : theme.palette.primary.main;
-  return <Stack direction="row" sx={{ gap: 1.5 }}>
-    <TimeLabel from={item.from} to={item.to} />
-    <Card sx={{ flex: 1, minWidth: 0, position: "relative", overflow: "hidden", "&::before": { content: '""', position: "absolute", left: 0, top: 0, bottom: 0, width: 4, bgcolor: accent, zIndex: 1 } }}>
-      <CardActionArea onClick={() => onOpen(item.record.patient_id)} sx={{ pl: 2, pr: 1.75, py: 1.25, bgcolor: alpha(accent, .05) }}>
-        <AppointmentContent record={item.record} />
-      </CardActionArea>
-    </Card>
-  </Stack>;
+  const accent =
+    item.record.status === 2
+      ? theme.palette.success.main
+      : item.record.status === 3
+        ? theme.palette.error.main
+        : theme.palette.primary.main;
+  return (
+    <Stack direction="row" sx={{ gap: 1.5 }}>
+      <TimeLabel from={item.from} to={item.to} />
+      <Card
+        sx={{
+          flex: 1,
+          minWidth: 0,
+          position: "relative",
+          overflow: "hidden",
+          "&::before": {
+            content: '""',
+            position: "absolute",
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 4,
+            bgcolor: accent,
+            zIndex: 1,
+          },
+        }}
+      >
+        <CardActionArea
+          onClick={() => onOpen(item.record.patient_id)}
+          sx={{ pl: 2, pr: 1.75, py: 1.25, bgcolor: alpha(accent, 0.05) }}
+        >
+          <AppointmentContent record={item.record} />
+        </CardActionArea>
+      </Card>
+    </Stack>
+  );
 }
 
 function AppointmentContent({ record }: { record: JournalRecord }) {
@@ -138,12 +260,23 @@ function AppointmentContent({ record }: { record: JournalRecord }) {
   const { session } = useActiveSession();
   const patient = usePatient(session.clinic.id, record.patient_id);
   const services = useServiceNames(session.clinic.id, record.branch_id);
-  const serviceText = record.details.map((d) => services.get(d.service_id)).filter(Boolean).join(", ");
-  return <>
-    <Stack direction="row" sx={{ alignItems: "flex-start", justifyContent: "space-between", gap: 1 }}>
-      <Typography sx={{ fontWeight: 650, fontSize: 15, lineHeight: 1.3 }}>{patient.data?.fio ?? t("doctor.loadingPatient", { id: record.patient_id })}</Typography>
-      <VisitStatus record={record} />
-    </Stack>
-    {serviceText && <Typography variant="body2" color="text.secondary" sx={{ mt: .25 }}>{serviceText}</Typography>}
-  </>;
+  const serviceText = record.details
+    .map((d) => services.get(d.service_id))
+    .filter(Boolean)
+    .join(", ");
+  return (
+    <>
+      <Stack direction="row" sx={{ alignItems: "flex-start", justifyContent: "space-between", gap: 1 }}>
+        <Typography sx={{ fontWeight: 650, fontSize: 15, lineHeight: 1.3 }}>
+          {patient.data?.fio ?? t("doctor.loadingPatient", { id: record.patient_id })}
+        </Typography>
+        <VisitStatus record={record} />
+      </Stack>
+      {serviceText && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+          {serviceText}
+        </Typography>
+      )}
+    </>
+  );
 }

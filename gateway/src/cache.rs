@@ -27,11 +27,18 @@ impl Cache {
     {
         let slot = {
             let mut slots = self.slots.lock().expect("cache lock");
-            let fresh = slots.get(&key).filter(|slot| slot.created.elapsed() < slot.ttl).cloned();
+            let fresh = slots
+                .get(&key)
+                .filter(|slot| slot.created.elapsed() < slot.ttl)
+                .cloned();
             match fresh {
                 Some(slot) => slot,
                 None => {
-                    let slot = Arc::new(Slot { created: Instant::now(), ttl, cell: OnceCell::new() });
+                    let slot = Arc::new(Slot {
+                        created: Instant::now(),
+                        ttl,
+                        cell: OnceCell::new(),
+                    });
                     slots.insert(key.clone(), Arc::clone(&slot));
                     slot
                 }
@@ -48,7 +55,10 @@ impl Cache {
     }
 
     pub fn invalidate_prefix(&self, prefix: &str) {
-        self.slots.lock().expect("cache lock").retain(|key, _| !key.starts_with(prefix));
+        self.slots
+            .lock()
+            .expect("cache lock")
+            .retain(|key, _| !key.starts_with(prefix));
     }
 }
 
@@ -80,9 +90,17 @@ mod tests {
         }
         assert_eq!(calls.load(Ordering::SeqCst), 1);
 
-        let failed = cache.get_or_load("e".into(), Duration::from_secs(60), || async { Err::<Value, _>("boom") }).await;
+        let failed = cache
+            .get_or_load("e".into(), Duration::from_secs(60), || async {
+                Err::<Value, _>("boom")
+            })
+            .await;
         assert!(failed.is_err());
-        let ok = cache.get_or_load("e".into(), Duration::from_secs(60), || async { Ok::<_, &str>(Value::from(2)) }).await;
+        let ok = cache
+            .get_or_load("e".into(), Duration::from_secs(60), || async {
+                Ok::<_, &str>(Value::from(2))
+            })
+            .await;
         assert_eq!(ok, Ok(Value::from(2)));
     }
 }

@@ -54,9 +54,15 @@ async fn fake_journal(State(fake): State<Arc<Fake>>, Query(q): Query<HashMap<Str
     fake.hit("journal");
     let rows: Vec<Value> = journal_rows()
         .into_iter()
-        .filter(|r| q.get("id").is_none_or(|v| r["id"].to_string() == *v))
-        .filter(|r| q.get("patient_id").is_none_or(|v| r["patient_id"].to_string() == *v))
-        .filter(|r| q.get("master_id").is_none_or(|v| r["master_id"].to_string() == *v))
+        .filter(|r| q.get("id").is_none_or(|v| r["id"] == v.parse::<u64>().unwrap()))
+        .filter(|r| {
+            q.get("patient_id")
+                .is_none_or(|v| r["patient_id"] == v.parse::<u64>().unwrap())
+        })
+        .filter(|r| {
+            q.get("master_id")
+                .is_none_or(|v| r["master_id"] == v.parse::<u64>().unwrap())
+        })
         .collect();
     ok(json!(rows))
 }
@@ -69,7 +75,7 @@ async fn fake_patients(State(fake): State<Arc<Fake>>, Query(q): Query<HashMap<St
     ];
     let rows: Vec<Value> = all
         .into_iter()
-        .filter(|p| q.get("id").is_none_or(|v| p["id"].to_string() == *v))
+        .filter(|p| q.get("id").is_none_or(|v| p["id"] == v.parse::<u64>().unwrap()))
         .filter(|p| q.get("iin").is_none_or(|v| p["iin"] == json!(v)))
         .collect();
     ok(json!(rows))
@@ -79,20 +85,30 @@ async fn fake_seeing(State(fake): State<Arc<Fake>>, Query(q): Query<HashMap<Stri
     fake.hit("seeing");
     let last = q.get("cursor").map(String::as_str) == Some("bmV4dA==");
     let next = if last { Value::Null } else { json!("bmV4dA==") };
-    Json(json!({ "IsSuccess": true, "Error": null, "Data": [{ "id": if last { 2 } else { 1 } }], "Pagination": { "NextCursor": next, "HasMore": !last } }))
+    Json(
+        json!({ "IsSuccess": true, "Error": null, "Data": [{ "id": if last { 2 } else { 1 } }], "Pagination": { "NextCursor": next, "HasMore": !last } }),
+    )
 }
 
 async fn fake_post_appointment(State(fake): State<Arc<Fake>>, Json(body): Json<Value>) -> Json<Value> {
     fake.hit("post_appointments");
     *fake.last_body.lock().unwrap() = Some(body.clone());
     let patient_id = body["cl_id"].as_u64().unwrap_or(900);
-    ok(json!({ "id": 800, "day": body["day"], "time_from": body["time_from"], "time_to": "10:30", "master_id": body["master_id"], "patient_id": patient_id, "is_new_patient": body.get("cl_id").is_none() && body["cl_phone"] != json!("77059990000"), "total_cost": 9000, "duration": 1800 }))
+    ok(
+        json!({ "id": 800, "day": body["day"], "time_from": body["time_from"], "time_to": "10:30", "master_id": body["master_id"], "patient_id": patient_id, "is_new_patient": body.get("cl_id").is_none() && body["cl_phone"] != json!("77059990000"), "total_cost": 9000, "duration": 1800 }),
+    )
 }
 
-async fn fake_delete_appointment(State(fake): State<Arc<Fake>>, Path(id): Path<u64>, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
+async fn fake_delete_appointment(
+    State(fake): State<Arc<Fake>>,
+    Path(id): Path<u64>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Json<Value> {
     fake.hit("delete_appointments");
     *fake.last_query.lock().unwrap() = Some(q.clone());
-    ok(json!({ "id": id, "status": 0, "calling_res": null, "comment": q.get("comment"), "cancelled_at": "2026-12-10 10:00:00" }))
+    ok(
+        json!({ "id": id, "status": 0, "calling_res": null, "comment": q.get("comment"), "cancelled_at": "2026-12-10 10:00:00" }),
+    )
 }
 
 async fn spawn(router: Router) -> String {
@@ -135,20 +151,53 @@ impl Harness {
             .with_state(Arc::clone(&fake));
         let mydoc_url = spawn(mydoc).await;
 
-        let clinic = Clinic { id: "clinic-1".into(), name: "Test".into() };
+        let clinic = Clinic {
+            id: "clinic-1".into(),
+            name: "Test".into(),
+        };
         let client = MyDocClient::with_interval(&mydoc_url, "test-token", Duration::ZERO).unwrap();
         let store = Store::in_memory().unwrap();
         let hash = auth::hash_password("doctor-pass");
-        store.insert_user(NewUser { clinic: "clinic-1", role: Role::Doctor, login: "akhmetova", person_id: DOCTOR, name: "Ахметова Д. Б.", branch_id: None, password_hash: &hash }).unwrap();
+        store
+            .insert_user(NewUser {
+                clinic: "clinic-1",
+                role: Role::Doctor,
+                login: "akhmetova",
+                person_id: DOCTOR,
+                name: "Ахметова Д. Б.",
+                branch_id: None,
+                password_hash: &hash,
+            })
+            .unwrap();
         let hash = auth::hash_password("patient-pass");
-        store.insert_user(NewUser { clinic: "clinic-1", role: Role::Patient, login: "77011112233", person_id: MY_PATIENT, name: "Сейткали Айгерим", branch_id: Some(1), password_hash: &hash }).unwrap();
+        store
+            .insert_user(NewUser {
+                clinic: "clinic-1",
+                role: Role::Patient,
+                login: "77011112233",
+                person_id: MY_PATIENT,
+                name: "Сейткали Айгерим",
+                branch_id: Some(1),
+                password_hash: &hash,
+            })
+            .unwrap();
         let state = AppState::new(Clinics::from_clients(vec![(clinic, client)]), store, None);
         let base = spawn(app(state, &[])).await;
-        Self { base, fake, http: reqwest::Client::new() }
+        Self {
+            base,
+            fake,
+            http: reqwest::Client::new(),
+        }
     }
 
     async fn login(&self, role: &str, login: &str, password: &str) -> (u16, Value) {
-        let response = self.http.post(format!("{}/api/auth/login", self.base)).json(&json!({ "clinic": "clinic-1", "role": role, "login": login, "password": password })).send().await.unwrap();
+        let response = self
+            .http
+            .post(format!("{}/api/auth/login", self.base))
+            .json(&json!({ "clinic": "clinic-1", "role": role, "login": login, "password": password }))
+            .send()
+            .await
+            .unwrap();
         (response.status().as_u16(), response.json().await.unwrap())
     }
 
@@ -159,7 +208,13 @@ impl Harness {
     }
 
     async fn get(&self, token: &str, path: &str) -> (u16, Value) {
-        let response = self.http.get(format!("{}{path}", self.base)).bearer_auth(token).send().await.unwrap();
+        let response = self
+            .http
+            .get(format!("{}{path}", self.base))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
         (response.status().as_u16(), response.json().await.unwrap_or(Value::Null))
     }
 }
@@ -167,7 +222,10 @@ impl Harness {
 #[tokio::test]
 async fn doctor_login_schedule_and_role_isolation() {
     let h = Harness::new().await;
-    assert_eq!(h.login("doctor", "akhmetova", "wrong").await, (401, json!({ "error": "invalid_credentials", "details": null })));
+    assert_eq!(
+        h.login("doctor", "akhmetova", "wrong").await,
+        (401, json!({ "error": "invalid_credentials", "details": null }))
+    );
     assert_eq!(h.login("doctor", "nobody", "x").await.0, 401);
     let token = h.token("doctor", "AKHMETOVA", "doctor-pass").await;
 
@@ -177,7 +235,11 @@ async fn doctor_login_schedule_and_role_isolation() {
     assert_eq!(body["worktime"][0]["doc_id"], json!(DOCTOR));
 
     h.get(&token, "/api/doctor/schedule?day=2026-12-10").await;
-    assert_eq!(h.fake.count("journal"), 1, "second schedule request must come from cache");
+    assert_eq!(
+        h.fake.count("journal"),
+        1,
+        "second schedule request must come from cache"
+    );
     assert_eq!(h.fake.count("worktime"), 1);
 
     assert_eq!(h.get(&token, "/api/me/visits").await.0, 403);
@@ -191,8 +253,16 @@ async fn doctor_sees_only_own_patients() {
     let (status, patient) = h.get(&token, &format!("/api/doctor/patients/{MY_PATIENT}")).await;
     assert_eq!(status, 200);
     assert_eq!(patient["fio"], json!("Сейткали Айгерим"));
-    assert_eq!(h.get(&token, &format!("/api/doctor/patients/{OTHER_PATIENT}")).await.0, 403);
-    assert_eq!(h.get(&token, &format!("/api/doctor/patients/{OTHER_PATIENT}/visits")).await.0, 403);
+    assert_eq!(
+        h.get(&token, &format!("/api/doctor/patients/{OTHER_PATIENT}")).await.0,
+        403
+    );
+    assert_eq!(
+        h.get(&token, &format!("/api/doctor/patients/{OTHER_PATIENT}/visits"))
+            .await
+            .0,
+        403
+    );
 }
 
 #[tokio::test]
@@ -202,7 +272,13 @@ async fn patient_books_and_cancels_only_own_records() {
 
     let (status, visits) = h.get(&token, "/api/me/visits").await;
     assert_eq!(status, 200);
-    assert!(visits.as_array().unwrap().iter().all(|v| v["patient_id"] == json!(MY_PATIENT)));
+    assert!(
+        visits
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|v| v["patient_id"] == json!(MY_PATIENT))
+    );
 
     let booked = h.http.post(format!("{}/api/me/appointments", h.base)).bearer_auth(&token)
         .json(&json!({ "branch_id": 1, "master_id": DOCTOR, "service_ids": "101", "day": "2026-12-12", "time_from": "10:00" })).send().await.unwrap();
@@ -212,13 +288,33 @@ async fn patient_books_and_cancels_only_own_records() {
     assert_eq!(body["source"], json!(21));
     assert_eq!(body["country_id"], json!(1));
 
-    let other = h.http.delete(format!("{}/api/me/appointments/702", h.base)).bearer_auth(&token).send().await.unwrap();
+    let other = h
+        .http
+        .delete(format!("{}/api/me/appointments/702", h.base))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(other.status().as_u16(), 404);
     assert_eq!(h.fake.count("delete_appointments"), 0);
 
-    let own = h.http.delete(format!("{}/api/me/appointments/701", h.base)).bearer_auth(&token).send().await.unwrap();
+    let own = h
+        .http
+        .delete(format!("{}/api/me/appointments/701", h.base))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(own.status().as_u16(), 200);
-    assert!(h.fake.last_query.lock().unwrap().clone().unwrap().contains_key("comment"));
+    assert!(
+        h.fake
+            .last_query
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap()
+            .contains_key("comment")
+    );
 }
 
 #[tokio::test]
@@ -242,7 +338,14 @@ async fn first_booking_creates_account_and_blocks_takeover() {
     assert!(sent.get("cl_id").is_none());
     assert_eq!(h.login("patient", "77050001122", &password).await.0, 200);
 
-    assert_eq!(register("+7 705 000 11 22", "900515300999").await.unwrap().status().as_u16(), 409);
+    assert_eq!(
+        register("+7 705 000 11 22", "900515300999")
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        409
+    );
 
     for phone in ["+7 707 999 88 77", "+7 702 444 55 66"] {
         let sent = h.fake.count("post_appointments");
@@ -266,19 +369,35 @@ async fn empty_online_booking_falls_back_to_requests() {
     assert_eq!(catalog["mode"], json!("request"));
     assert_eq!(catalog["services"].as_array().unwrap().len(), 1);
     let (_, staff) = h.get("", &format!("{public}/staff?branch_id=1&service_ids=101")).await;
-    assert_eq!((&staff[0]["id"], &staff[0]["position"]), (&json!(DOCTOR), &json!("Терапевт")));
+    assert_eq!(
+        (&staff[0]["id"], &staff[0]["position"]),
+        (&json!(DOCTOR), &json!("Терапевт"))
+    );
 
     let slots_url = format!("{public}/slots?branch_id=1&service_ids=101&staff_id={DOCTOR}");
     let (_, slots) = h.get("", &slots_url).await;
-    let (day, time) = (slots["date"].as_str().unwrap().to_owned(), slots["slots"][0]["from_time"].as_str().unwrap().to_owned());
+    let (day, time) = (
+        slots["date"].as_str().unwrap().to_owned(),
+        slots["slots"][0]["from_time"].as_str().unwrap().to_owned(),
+    );
     let send = |path: &str, token: &str, extra: Value| {
-        let mut body = json!({ "branch_id": 1, "master_id": DOCTOR, "service_ids": "101", "day": day, "time_from": time });
+        let mut body =
+            json!({ "branch_id": 1, "master_id": DOCTOR, "service_ids": "101", "day": day, "time_from": time });
         body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-        h.http.post(format!("{}{path}", h.base)).bearer_auth(token).json(&body).send()
+        h.http
+            .post(format!("{}{path}", h.base))
+            .bearer_auth(token)
+            .json(&body)
+            .send()
     };
 
     let guest = json!({ "clinic": "clinic-1", "fio": "Новый Пациент", "dob": "1990-05-15", "sex": 1, "phone": "+7 705 000 11 22", "iin": "900515300999" });
-    let account: Value = send("/api/auth/register", "", guest).await.unwrap().json().await.unwrap();
+    let account: Value = send("/api/auth/register", "", guest)
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(account["appointment"]["request"], json!(true));
     let patient = account["token"].as_str().unwrap().to_owned();
     let patient_id = account["user"]["personId"].as_u64().unwrap();
@@ -288,30 +407,63 @@ async fn empty_online_booking_falls_back_to_requests() {
     let (_, visits) = h.get(&patient, "/api/me/visits").await;
     assert_eq!(visits.as_array().unwrap().len(), 1);
     assert_eq!(h.get(&patient, "/api/me/seeings").await, (200, json!([])));
-    assert_eq!((h.fake.count("journal"), h.fake.count("seeing")), (before, 0), "local patient id must never reach MyDoc");
+    assert_eq!(
+        (h.fake.count("journal"), h.fake.count("seeing")),
+        (before, 0),
+        "local patient id must never reach MyDoc"
+    );
 
     let other = h.token("patient", "77011112233", "patient-pass").await;
-    assert_eq!(send("/api/me/appointments", &other, json!({})).await.unwrap().status().as_u16(), 409);
+    assert_eq!(
+        send("/api/me/appointments", &other, json!({}))
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        409
+    );
 
     let doctor = h.token("doctor", "akhmetova", "doctor-pass").await;
     let (_, schedule) = h.get(&doctor, &format!("/api/doctor/schedule?day={day}")).await;
-    assert!(schedule["records"].as_array().unwrap().iter().any(|r| r["id"] == json!(request_id)));
+    assert!(
+        schedule["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == json!(request_id))
+    );
     let (_, card) = h.get(&doctor, &format!("/api/doctor/patients/{patient_id}")).await;
     assert_eq!(card["fio"], json!("Новый Пациент"));
-    assert_eq!(h.get(&doctor, &format!("/api/doctor/patients/{}", patient_id + 1)).await.0, 403);
+    assert_eq!(
+        h.get(&doctor, &format!("/api/doctor/patients/{}", patient_id + 1))
+            .await
+            .0,
+        403
+    );
 
-    let cancel = |token: &str| h.http.delete(format!("{}/api/me/appointments/{request_id}", h.base)).bearer_auth(token).send();
+    let cancel = |token: &str| {
+        h.http
+            .delete(format!("{}/api/me/appointments/{request_id}", h.base))
+            .bearer_auth(token)
+            .send()
+    };
     assert_eq!(cancel(&other).await.unwrap().status().as_u16(), 404);
     assert_eq!(cancel(&patient).await.unwrap().status().as_u16(), 200);
     assert_eq!(h.get("", &slots_url).await.1["slots"][0]["from_time"], json!(time));
-    assert_eq!((h.fake.count("post_appointments"), h.fake.count("delete_appointments")), (0, 0));
+    assert_eq!(
+        (h.fake.count("post_appointments"), h.fake.count("delete_appointments")),
+        (0, 0)
+    );
 }
 
 #[tokio::test]
 async fn seeings_follow_cursor_to_the_last_page() {
     let h = Harness::new().await;
     let token = h.token("patient", "77011112233", "patient-pass").await;
-    assert_eq!(h.get(&token, "/api/me/seeings").await, (200, json!([{ "id": 1 }, { "id": 2 }])));
+    assert_eq!(
+        h.get(&token, "/api/me/seeings").await,
+        (200, json!([{ "id": 1 }, { "id": 2 }]))
+    );
     assert_eq!(h.fake.count("seeing"), 2);
 }
 
@@ -330,19 +482,44 @@ async fn doctor_saves_protocol_and_only_author_edits_it() {
     let doctor = h.token("doctor", "akhmetova", "doctor-pass").await;
     let patient = h.token("patient", "77011112233", "patient-pass").await;
     let post = |token: &str, path: String, text: &str| {
-        h.http.post(format!("{}{path}", h.base)).bearer_auth(token).json(&json!({ "sections": [{ "name": "Жалобы", "text": text }, { "name": "Пусто", "text": " " }] })).send()
+        h.http
+            .post(format!("{}{path}", h.base))
+            .bearer_auth(token)
+            .json(&json!({ "sections": [{ "name": "Жалобы", "text": text }, { "name": "Пусто", "text": " " }] }))
+            .send()
     };
     let create = format!("/api/doctor/patients/{MY_PATIENT}/protocols");
-    assert_eq!(post(&patient, create.clone(), "x").await.unwrap().status().as_u16(), 403);
-    assert_eq!(post(&doctor, format!("/api/doctor/patients/{OTHER_PATIENT}/protocols"), "x").await.unwrap().status().as_u16(), 403);
-    assert_eq!(post(&doctor, create.clone(), "  ").await.unwrap().status().as_u16(), 400);
+    assert_eq!(
+        post(&patient, create.clone(), "x").await.unwrap().status().as_u16(),
+        403
+    );
+    assert_eq!(
+        post(&doctor, format!("/api/doctor/patients/{OTHER_PATIENT}/protocols"), "x")
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        403
+    );
+    assert_eq!(
+        post(&doctor, create.clone(), "  ").await.unwrap().status().as_u16(),
+        400
+    );
     let saved: Value = post(&doctor, create, "Кашель").await.unwrap().json().await.unwrap();
     assert_eq!(saved["details"].as_array().unwrap().len(), 1);
     let edit = format!("/api/doctor/protocols/{}", saved["id"]);
     assert_eq!(post(&patient, edit.clone(), "x").await.unwrap().status().as_u16(), 403);
-    assert_eq!(post(&doctor, edit, "Кашель и насморк").await.unwrap().status().as_u16(), 200);
+    assert_eq!(
+        post(&doctor, edit, "Кашель и насморк").await.unwrap().status().as_u16(),
+        200
+    );
     let (_, seeings) = h.get(&patient, "/api/me/seeings").await;
-    let mine: Vec<&Value> = seeings.as_array().unwrap().iter().filter(|s| s["local"] == json!(true)).collect();
+    let mine: Vec<&Value> = seeings
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["local"] == json!(true))
+        .collect();
     assert_eq!(mine.len(), 1);
     assert_eq!(mine[0]["details"][0]["data"], json!("Кашель и насморк"));
 }
@@ -356,32 +533,74 @@ async fn demo_clinic_books_persists_and_stays_separate() {
         let store = Store::in_memory().unwrap();
         demo::seed_users(&store).unwrap();
         let (clinic, client) = demo::start("Тест", file.clone()).await.unwrap();
-        spawn(app(AppState::new(Clinics::from_clients(vec![(clinic, client)]), store, None), &[])).await
+        spawn(app(
+            AppState::new(Clinics::from_clients(vec![(clinic, client)]), store, None),
+            &[],
+        ))
+        .await
     };
     let http = reqwest::Client::new();
     let base = start().await;
-    let get = async |base: &str, token: &str, path: &str| http.get(format!("{base}{path}")).bearer_auth(token).send().await.unwrap().json::<Value>().await.unwrap();
+    let get = async |base: &str, token: &str, path: &str| {
+        http.get(format!("{base}{path}"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()
+    };
     let login = async |base: &str, role: &str, login: &str| {
-        let body: Value = http.post(format!("{base}/api/auth/login")).json(&json!({ "clinic": "demo", "role": role, "login": login, "password": demo::PASSWORD })).send().await.unwrap().json().await.unwrap();
+        let body: Value = http
+            .post(format!("{base}/api/auth/login"))
+            .json(&json!({ "clinic": "demo", "role": role, "login": login, "password": demo::PASSWORD }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         body["token"].as_str().unwrap().to_owned()
     };
-    let slots = get(&base, "", "/api/public/demo/booking/slots?branch_id=1&service_ids=1001&staff_id=2001").await;
+    let slots = get(
+        &base,
+        "",
+        "/api/public/demo/booking/slots?branch_id=1&service_ids=1001&staff_id=2001",
+    )
+    .await;
     let (day, time) = (slots["date"].clone(), slots["slots"][0]["from_time"].clone());
-    let register = |phone: &str, iin: &str| http.post(format!("{base}/api/auth/register")).json(&json!({
+    let register = |phone: &str, iin: &str| {
+        http.post(format!("{base}/api/auth/register")).json(&json!({
         "clinic": "demo", "branch_id": 1, "master_id": 2001, "service_ids": "1001", "day": day, "time_from": time,
         "fio": "Новый Пациент", "dob": "1990-05-15", "sex": 1, "phone": phone, "iin": iin,
-    })).send();
+    })).send()
+    };
     let created = register("77050001122", "900515300999").await.unwrap();
     assert_eq!(created.status().as_u16(), 200);
     let created: Value = created.json().await.unwrap();
     assert_eq!(created["appointment"].get("request"), None);
-    assert_eq!(register("77050001133", "900515300888").await.unwrap().status().as_u16(), 422);
+    assert_eq!(
+        register("77050001133", "900515300888").await.unwrap().status().as_u16(),
+        422
+    );
 
     let doctor = login(&base, "doctor", "isaeva").await;
     let path = format!("/api/doctor/schedule?day={}", day.as_str().unwrap());
-    let seen = |schedule: &Value| schedule["records"].as_array().unwrap().iter().any(|r| r["id"] == created["appointment"]["id"]);
+    let seen = |schedule: &Value| {
+        schedule["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == created["appointment"]["id"])
+    };
     assert!(seen(&get(&base, &doctor, &path).await));
-    let card = get(&base, &doctor, &format!("/api/doctor/patients/{}", created["user"]["personId"])).await;
+    let card = get(
+        &base,
+        &doctor,
+        &format!("/api/doctor/patients/{}", created["user"]["personId"]),
+    )
+    .await;
     assert_eq!(card["fio"], json!("Новый Пациент"));
 
     let restarted = start().await;
@@ -398,21 +617,67 @@ async fn patient_confirms_visit_and_doctor_sees_it() {
     let store = Store::in_memory().unwrap();
     demo::seed_users(&store).unwrap();
     let (clinic, client) = demo::start("Тест", dir.path().join("demo.json")).await.unwrap();
-    let base = spawn(app(AppState::new(Clinics::from_clients(vec![(clinic, client)]), store, None), &[])).await;
+    let base = spawn(app(
+        AppState::new(Clinics::from_clients(vec![(clinic, client)]), store, None),
+        &[],
+    ))
+    .await;
     let http = reqwest::Client::new();
     let login = async |role: &str, login: &str| {
-        let body: Value = http.post(format!("{base}/api/auth/login")).json(&json!({ "clinic": "demo", "role": role, "login": login, "password": demo::PASSWORD })).send().await.unwrap().json().await.unwrap();
+        let body: Value = http
+            .post(format!("{base}/api/auth/login"))
+            .json(&json!({ "clinic": "demo", "role": role, "login": login, "password": demo::PASSWORD }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         body["token"].as_str().unwrap().to_owned()
     };
-    let get = async |token: &str, path: &str| http.get(format!("{base}{path}")).bearer_auth(token).send().await.unwrap().json::<Value>().await.unwrap();
-    let confirm = async |token: &str, id: u64| http.post(format!("{base}/api/me/appointments/{id}/confirm")).bearer_auth(token).send().await.unwrap().status().as_u16();
+    let get = async |token: &str, path: &str| {
+        http.get(format!("{base}{path}"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()
+    };
+    let confirm = async |token: &str, id: u64| {
+        http.post(format!("{base}/api/me/appointments/{id}/confirm"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    };
     let patient = login("patient", "77010000001").await;
     let doctor = login("doctor", "isaeva").await;
 
     let visits = get(&patient, "/api/me/visits").await;
-    let visit = visits.as_array().unwrap().iter().find(|v| v["id"] == json!(4001)).unwrap().clone();
-    let path = format!("/api/doctor/schedule?day={}", mydoc_gateway::requests::iso_day(visit["day"].as_i64().unwrap()));
-    let seen = |schedule: &Value| schedule["records"].as_array().unwrap().iter().find(|r| r["id"] == json!(4001)).unwrap()["confirmed"].clone();
+    let visit = visits
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == json!(4001))
+        .unwrap()
+        .clone();
+    let path = format!(
+        "/api/doctor/schedule?day={}",
+        mydoc_gateway::requests::iso_day(visit["day"].as_i64().unwrap())
+    );
+    let seen = |schedule: &Value| {
+        schedule["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == json!(4001))
+            .unwrap()["confirmed"]
+            .clone()
+    };
     assert_eq!(seen(&get(&doctor, &path).await), Value::Null);
 
     assert_eq!(confirm(&patient, 4001).await, 200);
@@ -428,7 +693,13 @@ async fn doctor_issues_password_only_to_own_patient() {
     let patient = h.token("patient", "77011112233", "patient-pass").await;
     let doctor = h.token("doctor", "akhmetova", "doctor-pass").await;
     let issue = async |token: &str, id: u64| {
-        let response = h.http.post(format!("{}/api/doctor/patients/{id}/password", h.base)).bearer_auth(token).send().await.unwrap();
+        let response = h
+            .http
+            .post(format!("{}/api/doctor/patients/{id}/password", h.base))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
         (response.status().as_u16(), response.json::<Value>().await.unwrap())
     };
     assert_eq!(issue(&doctor, OTHER_PATIENT).await.0, 403);
@@ -438,5 +709,10 @@ async fn doctor_issues_password_only_to_own_patient() {
     assert_eq!((status, &issued["login"]), (200, &json!("77011112233")));
     assert_eq!(h.get(&patient, "/api/auth/me").await.0, 401);
     assert_eq!(h.login("patient", "77011112233", "patient-pass").await.0, 401);
-    assert_eq!(h.login("patient", "77011112233", issued["password"].as_str().unwrap()).await.0, 200);
+    assert_eq!(
+        h.login("patient", "77011112233", issued["password"].as_str().unwrap())
+            .await
+            .0,
+        200
+    );
 }

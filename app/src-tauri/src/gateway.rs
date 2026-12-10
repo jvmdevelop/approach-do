@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::State;
 
-const TIMEOUT: Duration = Duration::from_secs(30);
+const TIMEOUT: Duration = Duration::from_secs(90);
 const NOT_CONFIGURED: &str = "gateway_not_configured";
 const UNREACHABLE: &str = "gateway_unreachable";
 const INVALID_PATH: &str = "invalid_path";

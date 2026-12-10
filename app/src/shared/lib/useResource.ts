@@ -25,8 +25,14 @@ function load<T>(key: string, fetcher: () => Promise<T>, force: boolean): Promis
   if (!force && entry?.promise) return entry.promise as Promise<T>;
   if (!force && entry && "value" in entry && Date.now() - entry.at < TTL_MS) return Promise.resolve(entry.value as T);
   const promise = fetcher().then(
-    (value) => { cache.set(key, { value, at: Date.now() }); return value; },
-    (error) => { cache.delete(key); throw error; },
+    (value) => {
+      cache.set(key, { value, at: Date.now() });
+      return value;
+    },
+    (error) => {
+      cache.delete(key);
+      throw error;
+    },
   );
   cache.set(key, { ...entry, promise, at: entry?.at ?? 0 });
   return promise;
@@ -47,25 +53,43 @@ export function useResource<T>(key: string | null, fetcher: () => Promise<T>): R
   const forceRef = useRef(false);
 
   useEffect(() => {
-    if (!key) { setState({ data: undefined, error: null, loading: false }); return; }
+    if (!key) {
+      setState({ data: undefined, error: null, loading: false });
+      return;
+    }
     let active = true;
     const force = forceRef.current;
     forceRef.current = false;
     const entry = cache.get(key);
-    setState((current) => ({ data: entry && "value" in entry && !force ? (entry.value as T) : current.data, error: null, loading: true }));
+    setState((current) => ({
+      data: entry && "value" in entry && !force ? (entry.value as T) : current.data,
+      error: null,
+      loading: true,
+    }));
     load(key, () => fetcherRef.current(), force).then(
-      (data) => { if (active) setState({ data, error: null, loading: false }); },
-      (error: Error) => { if (active) setState((current) => ({ data: current.data, error, loading: false })); },
+      (data) => {
+        if (active) setState({ data, error: null, loading: false });
+      },
+      (error: Error) => {
+        if (active) setState((current) => ({ data: current.data, error, loading: false }));
+      },
     );
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [key, version]);
 
-  const reload = useCallback(() => { forceRef.current = true; setVersion((value) => value + 1); }, []);
+  const reload = useCallback(() => {
+    forceRef.current = true;
+    setVersion((value) => value + 1);
+  }, []);
 
   useEffect(() => {
     const refetch = () => setVersion((value) => value + 1);
     refreshListeners.add(refetch);
-    return () => { refreshListeners.delete(refetch); };
+    return () => {
+      refreshListeners.delete(refetch);
+    };
   }, []);
   return { ...state, reload };
 }

@@ -12,9 +12,13 @@ export function DoctorApp() {
   const [patientId, setPatientId] = useState<number | null>(null);
   const tabs: Tab<"schedule">[] = [{ key: "schedule", label: t("nav.schedule"), icon: <CalendarMonthOutlinedIcon /> }];
 
-  return <AppShell tabs={tabs} active="schedule" onChange={() => setPatientId(null)}>
-    {patientId === null
-      ? <SchedulePage day={day} onDayChange={setDay} onOpenPatient={setPatientId} />
-      : <PatientCardPage patientId={patientId} onBack={() => setPatientId(null)} />}
-  </AppShell>;
+  return (
+    <AppShell tabs={tabs} active="schedule" onChange={() => setPatientId(null)}>
+      {patientId === null ? (
+        <SchedulePage day={day} onDayChange={setDay} onOpenPatient={setPatientId} />
+      ) : (
+        <PatientCardPage patientId={patientId} onBack={() => setPatientId(null)} />
+      )}
+    </AppShell>
+  );
 }

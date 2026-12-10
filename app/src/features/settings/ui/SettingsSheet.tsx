@@ -1,10 +1,26 @@
-import { Box, Drawer, List, ListItemButton, ListItemText, Stack, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import {
+  Box,
+  Drawer,
+  List,
+  ListItemButton,
+  ListItemText,
+  Stack,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
+} from "@mui/material";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import DarkModeOutlinedIcon from "@mui/icons-material/DarkModeOutlined";
 import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
 import SettingsBrightnessOutlinedIcon from "@mui/icons-material/SettingsBrightnessOutlined";
 import { useTranslation } from "react-i18next";
-import { getLanguagePreference, languageOptions, setLanguagePreference, systemLanguage, type LanguagePreference } from "../../../shared/i18n/config";
+import {
+  getLanguagePreference,
+  languageOptions,
+  setLanguagePreference,
+  systemLanguage,
+  type LanguagePreference,
+} from "../../../shared/i18n/config";
 import { useThemePreference, type ThemePreference } from "../../../app/providers/AppTheme";
 
 export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -17,29 +33,82 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
     ...languageOptions.map((item) => ({ value: item.code, label: item.label })),
   ];
 
-  return <Drawer anchor="bottom" open={open} onClose={onClose}
-    slotProps={{ paper: { sx: { borderRadius: "20px 20px 0 0", maxWidth: 560, mx: "auto", pb: "calc(16px + env(safe-area-inset-bottom))" } } }}>
-    <Box sx={{ width: 40, height: 4, borderRadius: 2, bgcolor: "divider", mx: "auto", mt: 1.25 }} />
-    <Box sx={{ px: 2.5, pt: 1.5 }}>
-      <Typography variant="h6" component="h2">{t("settings.title")}</Typography>
+  return (
+    <Drawer
+      anchor="bottom"
+      open={open}
+      onClose={onClose}
+      slotProps={{
+        paper: {
+          sx: {
+            borderRadius: "20px 20px 0 0",
+            maxWidth: 560,
+            mx: "auto",
+            pb: "calc(16px + env(safe-area-inset-bottom))",
+          },
+        },
+      }}
+    >
+      <Box sx={{ width: 40, height: 4, borderRadius: 2, bgcolor: "divider", mx: "auto", mt: 1.25 }} />
+      <Box sx={{ px: 2.5, pt: 1.5 }}>
+        <Typography variant="h6" component="h2">
+          {t("settings.title")}
+        </Typography>
 
-      <Typography variant="overline" color="text.secondary" component="h3" sx={{ display: "block", mt: 2 }}>{t("settings.theme")}</Typography>
-      <ToggleButtonGroup exclusive fullWidth value={theme.preference} onChange={(_, value: ThemePreference | null) => value && theme.setPreference(value)} sx={{ mt: .5 }}>
-        <ToggleButton value="system"><Stack sx={{ alignItems: "center", gap: .25, py: .25 }}><SettingsBrightnessOutlinedIcon fontSize="small" /><span>{t("settings.themeSystem")}</span></Stack></ToggleButton>
-        <ToggleButton value="light"><Stack sx={{ alignItems: "center", gap: .25, py: .25 }}><LightModeOutlinedIcon fontSize="small" /><span>{t("settings.themeLight")}</span></Stack></ToggleButton>
-        <ToggleButton value="dark"><Stack sx={{ alignItems: "center", gap: .25, py: .25 }}><DarkModeOutlinedIcon fontSize="small" /><span>{t("settings.themeDark")}</span></Stack></ToggleButton>
-      </ToggleButtonGroup>
+        <Typography variant="overline" color="text.secondary" component="h3" sx={{ display: "block", mt: 2 }}>
+          {t("settings.theme")}
+        </Typography>
+        <ToggleButtonGroup
+          exclusive
+          fullWidth
+          value={theme.preference}
+          onChange={(_, value: ThemePreference | null) => value && theme.setPreference(value)}
+          sx={{ mt: 0.5 }}
+        >
+          <ToggleButton value="system">
+            <Stack sx={{ alignItems: "center", gap: 0.25, py: 0.25 }}>
+              <SettingsBrightnessOutlinedIcon fontSize="small" />
+              <span>{t("settings.themeSystem")}</span>
+            </Stack>
+          </ToggleButton>
+          <ToggleButton value="light">
+            <Stack sx={{ alignItems: "center", gap: 0.25, py: 0.25 }}>
+              <LightModeOutlinedIcon fontSize="small" />
+              <span>{t("settings.themeLight")}</span>
+            </Stack>
+          </ToggleButton>
+          <ToggleButton value="dark">
+            <Stack sx={{ alignItems: "center", gap: 0.25, py: 0.25 }}>
+              <DarkModeOutlinedIcon fontSize="small" />
+              <span>{t("settings.themeDark")}</span>
+            </Stack>
+          </ToggleButton>
+        </ToggleButtonGroup>
 
-      <Typography variant="overline" color="text.secondary" component="h3" sx={{ display: "block", mt: 2.5 }}>{t("settings.language")}</Typography>
-      <List disablePadding sx={{ mt: .25, mx: -1 }}>
-        {languages.map((item) => {
-          const selected = item.value === language;
-          return <ListItemButton key={item.value} selected={selected} onClick={() => setLanguagePreference(item.value)} sx={{ borderRadius: 3, py: 1 }}>
-            <ListItemText primary={item.label} secondary={item.hint} slotProps={{ primary: { sx: { fontWeight: selected ? 650 : 500 } } }} />
-            {selected && <CheckRoundedIcon color="primary" fontSize="small" />}
-          </ListItemButton>;
-        })}
-      </List>
-    </Box>
-  </Drawer>;
+        <Typography variant="overline" color="text.secondary" component="h3" sx={{ display: "block", mt: 2.5 }}>
+          {t("settings.language")}
+        </Typography>
+        <List disablePadding sx={{ mt: 0.25, mx: -1 }}>
+          {languages.map((item) => {
+            const selected = item.value === language;
+            return (
+              <ListItemButton
+                key={item.value}
+                selected={selected}
+                onClick={() => setLanguagePreference(item.value)}
+                sx={{ borderRadius: 3, py: 1 }}
+              >
+                <ListItemText
+                  primary={item.label}
+                  secondary={item.hint}
+                  slotProps={{ primary: { sx: { fontWeight: selected ? 650 : 500 } } }}
+                />
+                {selected && <CheckRoundedIcon color="primary" fontSize="small" />}
+              </ListItemButton>
+            );
+          })}
+        </List>
+      </Box>
+    </Drawer>
+  );
 }

@@ -198,18 +198,29 @@ const REQUEST_COLUMNS: &str = "id, patient_id, branch_id, master_id, day, timefr
 impl Store {
     pub fn confirm_visit(&self, clinic: &str, record_id: u64, day: i64, timefrom: i64) -> rusqlite::Result<()> {
         let db = self.db.lock().expect("db lock");
-        db.execute("INSERT OR REPLACE INTO confirmations (clinic, record_id, day, timefrom) VALUES (?1, ?2, ?3, ?4)", params![clinic, record_id as i64, day, timefrom])?;
+        db.execute(
+            "INSERT OR REPLACE INTO confirmations (clinic, record_id, day, timefrom) VALUES (?1, ?2, ?3, ?4)",
+            params![clinic, record_id as i64, day, timefrom],
+        )?;
         Ok(())
     }
 
     pub fn confirmations(&self, clinic: &str) -> rusqlite::Result<HashSet<(u64, i64, i64)>> {
         let db = self.db.lock().expect("db lock");
         let mut statement = db.prepare("SELECT record_id, day, timefrom FROM confirmations WHERE clinic = ?1")?;
-        let rows = statement.query_map(params![clinic], |row| Ok((row.get::<_, i64>(0)? as u64, row.get(1)?, row.get(2)?)))?;
+        let rows = statement.query_map(params![clinic], |row| {
+            Ok((row.get::<_, i64>(0)? as u64, row.get(1)?, row.get(2)?))
+        })?;
         rows.collect()
     }
 
-    pub fn insert_protocol(&self, clinic: &str, patient_id: u64, doctor_id: u64, sections: &[Section]) -> rusqlite::Result<Value> {
+    pub fn insert_protocol(
+        &self,
+        clinic: &str,
+        patient_id: u64,
+        doctor_id: u64,
+        sections: &[Section],
+    ) -> rusqlite::Result<Value> {
         let db = self.db.lock().expect("db lock");
         db.query_row(
             &format!("INSERT INTO protocols (clinic, patient_id, doctor_id, sections) VALUES (?1, ?2, ?3, ?4) RETURNING {PROTOCOL_COLUMNS}"),
@@ -218,7 +229,13 @@ impl Store {
         )
     }
 
-    pub fn update_protocol(&self, clinic: &str, id: u64, doctor_id: u64, sections: &[Section]) -> rusqlite::Result<Option<Value>> {
+    pub fn update_protocol(
+        &self,
+        clinic: &str,
+        id: u64,
+        doctor_id: u64,
+        sections: &[Section],
+    ) -> rusqlite::Result<Option<Value>> {
         let db = self.db.lock().expect("db lock");
         db.query_row(
             &format!("UPDATE protocols SET sections = ?4, updated_at = unixepoch() WHERE clinic = ?1 AND id = ?2 AND doctor_id = ?3 RETURNING {PROTOCOL_COLUMNS}"),
@@ -230,7 +247,9 @@ impl Store {
 
     pub fn protocols(&self, clinic: &str, patient_id: u64) -> rusqlite::Result<Vec<Value>> {
         let db = self.db.lock().expect("db lock");
-        let mut statement = db.prepare(&format!("SELECT {PROTOCOL_COLUMNS} FROM protocols WHERE clinic = ?1 AND patient_id = ?2"))?;
+        let mut statement = db.prepare(&format!(
+            "SELECT {PROTOCOL_COLUMNS} FROM protocols WHERE clinic = ?1 AND patient_id = ?2"
+        ))?;
         let rows = statement.query_map(params![clinic, patient_id as i64], row_to_protocol)?;
         rows.collect()
     }
@@ -255,13 +274,17 @@ impl Store {
     pub fn busy_requests(&self, clinic: &str, master_id: u64, day: i64) -> rusqlite::Result<Vec<(i64, i64)>> {
         let db = self.db.lock().expect("db lock");
         let mut statement = db.prepare("SELECT timefrom, timeto FROM requests WHERE clinic = ?1 AND master_id = ?2 AND day = ?3 AND rec_status = 1")?;
-        let rows = statement.query_map(params![clinic, master_id as i64, day], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let rows = statement.query_map(params![clinic, master_id as i64, day], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
         rows.collect()
     }
 
     pub fn patient_requests(&self, clinic: &str, patient_id: u64) -> rusqlite::Result<Vec<Value>> {
         let db = self.db.lock().expect("db lock");
-        let mut statement = db.prepare(&format!("SELECT {REQUEST_COLUMNS} FROM requests WHERE clinic = ?1 AND patient_id = ?2"))?;
+        let mut statement = db.prepare(&format!(
+            "SELECT {REQUEST_COLUMNS} FROM requests WHERE clinic = ?1 AND patient_id = ?2"
+        ))?;
         let rows = statement.query_map(params![clinic, patient_id as i64], row_to_request)?;
         rows.collect()
     }
@@ -302,7 +325,10 @@ impl Store {
 
     pub fn delete_patient(&self, id: u64) -> rusqlite::Result<()> {
         let db = self.db.lock().expect("db lock");
-        db.execute("DELETE FROM patients WHERE id = ?1", params![id.saturating_sub(LOCAL_ID_BASE) as i64])?;
+        db.execute(
+            "DELETE FROM patients WHERE id = ?1",
+            params![id.saturating_sub(LOCAL_ID_BASE) as i64],
+        )?;
         Ok(())
     }
 
@@ -333,7 +359,9 @@ impl Store {
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.execute_batch(SCHEMA)?;
-        Ok(Self { db: Mutex::new(connection) })
+        Ok(Self {
+            db: Mutex::new(connection),
+        })
     }
 
     pub fn find_user(&self, clinic: &str, role: Role, login: &str) -> rusqlite::Result<Option<User>> {
@@ -357,14 +385,19 @@ impl Store {
 
     pub fn set_password(&self, user_id: i64, password_hash: &str) -> rusqlite::Result<()> {
         let db = self.db.lock().expect("db lock");
-        db.execute("UPDATE users SET password_hash = ?1 WHERE id = ?2", params![password_hash, user_id])?;
+        db.execute(
+            "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+            params![password_hash, user_id],
+        )?;
         db.execute("DELETE FROM sessions WHERE user_id = ?1", params![user_id])?;
         Ok(())
     }
 
     pub fn list_users(&self) -> rusqlite::Result<Vec<User>> {
         let db = self.db.lock().expect("db lock");
-        let mut statement = db.prepare(&format!("SELECT {USER_COLUMNS} FROM users ORDER BY clinic, role, login"))?;
+        let mut statement = db.prepare(&format!(
+            "SELECT {USER_COLUMNS} FROM users ORDER BY clinic, role, login"
+        ))?;
         let rows = statement.query_map([], row_to_user)?;
         rows.collect()
     }
@@ -372,7 +405,10 @@ impl Store {
     pub fn create_session(&self, token_hash: &str, user_id: i64, expires_at: i64) -> rusqlite::Result<()> {
         let db = self.db.lock().expect("db lock");
         db.execute("DELETE FROM sessions WHERE expires_at < unixepoch()", [])?;
-        db.execute("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)", params![token_hash, user_id, expires_at])?;
+        db.execute(
+            "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)",
+            params![token_hash, user_id, expires_at],
+        )?;
         Ok(())
     }
 

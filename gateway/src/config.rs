@@ -29,7 +29,10 @@ impl Clinics {
 
     pub fn from_clients(entries: Vec<(Clinic, MyDocClient)>) -> Self {
         let list = entries.iter().map(|(clinic, _)| clinic.clone()).collect();
-        let clients = entries.into_iter().map(|(clinic, client)| (clinic.id, Arc::new(client))).collect();
+        let clients = entries
+            .into_iter()
+            .map(|(clinic, client)| (clinic.id, Arc::new(client)))
+            .collect();
         Self { list, clients }
     }
 
@@ -66,21 +69,29 @@ impl Config {
     pub fn from_env() -> Self {
         let _ = dotenvy::dotenv();
         let var = |key: &str| std::env::var(key).ok().filter(|value| !value.trim().is_empty());
-        let mut entries = var("MY_DOC_CLINICS").map(|value| parse_clinics(&value)).unwrap_or_default();
-        if entries.is_empty() {
-            if let Some(token) = var("MY_DOC_API_TOKEN") {
-                entries.push(("MyDoc".to_owned(), token.trim().to_owned()));
-            }
+        let mut entries = var("MY_DOC_CLINICS")
+            .map(|value| parse_clinics(&value))
+            .unwrap_or_default();
+        if entries.is_empty()
+            && let Some(token) = var("MY_DOC_API_TOKEN")
+        {
+            entries.push(("MyDoc".to_owned(), token.trim().to_owned()));
         }
         Self {
             bind: var("GATEWAY_BIND").unwrap_or_else(|| "0.0.0.0:8787".to_owned()),
-            database: var("GATEWAY_DB").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("gateway.db")),
+            database: var("GATEWAY_DB")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("gateway.db")),
             base_url: var("MY_DOC_BASE_URL").unwrap_or_else(|| DEFAULT_BASE_URL.to_owned()),
             entries,
-            cors_origins: var("GATEWAY_CORS_ORIGINS").map(|value| value.split(',').map(|item| item.trim().to_owned()).collect()).unwrap_or_default(),
+            cors_origins: var("GATEWAY_CORS_ORIGINS")
+                .map(|value| value.split(',').map(|item| item.trim().to_owned()).collect())
+                .unwrap_or_default(),
             source_id: var("MY_DOC_SOURCE_ID").and_then(|value| value.parse().ok()),
             demo_clinic: var("GATEWAY_DEMO_CLINIC"),
-            doctors: var("GATEWAY_DOCTORS").map(|value| parse_doctors(&value)).unwrap_or_default(),
+            doctors: var("GATEWAY_DOCTORS")
+                .map(|value| parse_doctors(&value))
+                .unwrap_or_default(),
         }
     }
 }
@@ -97,8 +108,16 @@ pub fn parse_doctors(value: &str) -> Vec<DoctorSeed> {
         .split(';')
         .filter_map(|entry| {
             let mut parts = entry.trim().splitn(3, ':');
-            let (clinic, login, password) = (parts.next()?.trim(), parts.next()?.trim().to_lowercase(), parts.next()?.trim());
-            (!clinic.is_empty() && !login.is_empty() && password.len() >= 8).then(|| DoctorSeed { clinic: clinic.to_owned(), login, password: password.to_owned() })
+            let (clinic, login, password) = (
+                parts.next()?.trim(),
+                parts.next()?.trim().to_lowercase(),
+                parts.next()?.trim(),
+            );
+            (!clinic.is_empty() && !login.is_empty() && password.len() >= 8).then(|| DoctorSeed {
+                clinic: clinic.to_owned(),
+                login,
+                password: password.to_owned(),
+            })
         })
         .collect()
 }
@@ -122,7 +141,11 @@ mod tests {
     fn parses_doctors_and_skips_weak_passwords() {
         assert_eq!(
             parse_doctors("clinic-1:Ivanov:long:pass ; clinic-1:petrov:short; broken"),
-            vec![DoctorSeed { clinic: "clinic-1".into(), login: "ivanov".into(), password: "long:pass".into() }]
+            vec![DoctorSeed {
+                clinic: "clinic-1".into(),
+                login: "ivanov".into(),
+                password: "long:pass".into()
+            }]
         );
     }
 
@@ -130,7 +153,10 @@ mod tests {
     fn parses_named_tokens_and_keeps_equals_inside_token() {
         assert_eq!(
             parse_clinics(" Клиника А = abc== ; ;Клиника Б=xyz; broken"),
-            vec![("Клиника А".to_owned(), "abc==".to_owned()), ("Клиника Б".to_owned(), "xyz".to_owned())]
+            vec![
+                ("Клиника А".to_owned(), "abc==".to_owned()),
+                ("Клиника Б".to_owned(), "xyz".to_owned())
+            ]
         );
     }
 }

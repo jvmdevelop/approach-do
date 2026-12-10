@@ -46,12 +46,16 @@ export function monthGrid(year: number, month: number) {
 }
 
 export function monthTitle(year: number, month: number, language: string) {
-  const text = new Intl.DateTimeFormat(locale(language), { timeZone: "UTC", month: "long", year: "numeric" }).format(Date.UTC(year, month, 15));
+  const text = new Intl.DateTimeFormat(locale(language), { timeZone: "UTC", month: "long", year: "numeric" }).format(
+    Date.UTC(year, month, 15),
+  );
   return (text.charAt(0).toUpperCase() + text.slice(1)).replace(/\s?г\.$/, "");
 }
 
 export function weekdayShort(ts: number, language: string) {
-  return new Intl.DateTimeFormat(locale(language), { timeZone: "Asia/Almaty", weekday: "short" }).format(ts * 1000).replace(".", "");
+  return new Intl.DateTimeFormat(locale(language), { timeZone: "Asia/Almaty", weekday: "short" })
+    .format(ts * 1000)
+    .replace(".", "");
 }
 
 export function weekdayLabels(language: string) {

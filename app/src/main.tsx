@@ -8,6 +8,16 @@ import "./shared/i18n/config";
 import "./app/styles/global.css";
 import { initTransport } from "./shared/api/transport";
 
-void initTransport().then(() => ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode><AppTheme><AppSplash><SessionProvider><App /></SessionProvider></AppSplash></AppTheme></React.StrictMode>,
-));
+void initTransport().then(() =>
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      <AppTheme>
+        <AppSplash>
+          <SessionProvider>
+            <App />
+          </SessionProvider>
+        </AppSplash>
+      </AppTheme>
+    </React.StrictMode>,
+  ),
+);

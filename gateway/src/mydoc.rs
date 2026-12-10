@@ -87,7 +87,10 @@ impl MyDocClient {
             base_url.push('/');
         }
         Ok(Self {
-            http: Client::builder().timeout(Duration::from_secs(20)).build().map_err(ApiError::Transport)?,
+            http: Client::builder()
+                .timeout(Duration::from_secs(20))
+                .build()
+                .map_err(ApiError::Transport)?,
             base_url,
             token: HeaderValue::from_str(token.trim()).map_err(|_| ApiError::InvalidToken)?,
             last_request: Mutex::new(None),
@@ -108,10 +111,18 @@ impl MyDocClient {
                 items.extend(page);
             }
             match envelope.pagination {
-                Some(Pagination { next_cursor: Some(cursor), has_more: true, .. }) if query.get("cursor") != Some(&cursor) => {
+                Some(Pagination {
+                    next_cursor: Some(cursor),
+                    has_more: true,
+                    ..
+                }) if query.get("cursor") != Some(&cursor) => {
                     query.insert("cursor".to_owned(), cursor);
                 }
-                Some(Pagination { page: Some(page), total_pages: Some(total), .. }) if page < total => {
+                Some(Pagination {
+                    page: Some(page),
+                    total_pages: Some(total),
+                    ..
+                }) if page < total => {
                     query.insert("page".to_owned(), (page + 1).to_string());
                 }
                 _ => return Ok(Value::Array(items)),
@@ -141,10 +152,20 @@ impl MyDocClient {
     }
 
     async fn send(&self, method: Method, path: &str, query: &Query, body: Option<Value>) -> Result<Value, ApiError> {
-        Ok(self.request(method, path, query, body).await?.data.unwrap_or(Value::Null))
+        Ok(self
+            .request(method, path, query, body)
+            .await?
+            .data
+            .unwrap_or(Value::Null))
     }
 
-    async fn request(&self, method: Method, path: &str, query: &Query, body: Option<Value>) -> Result<Envelope, ApiError> {
+    async fn request(
+        &self,
+        method: Method,
+        path: &str,
+        query: &Query,
+        body: Option<Value>,
+    ) -> Result<Envelope, ApiError> {
         self.wait_turn().await;
         let mut request = self
             .http
@@ -159,10 +180,15 @@ impl MyDocClient {
         let text = response.text().await.map_err(ApiError::Transport)?;
         let envelope: Envelope = serde_json::from_str(&text).map_err(ApiError::InvalidResponse)?;
         if !status.is_success() {
-            return Err(ApiError::Http { status, message: envelope.error.unwrap_or_default() });
+            return Err(ApiError::Http {
+                status,
+                message: envelope.error.unwrap_or_default(),
+            });
         }
         if !envelope.is_success {
-            return Err(ApiError::Rejected { message: envelope.error.unwrap_or_default() });
+            return Err(ApiError::Rejected {
+                message: envelope.error.unwrap_or_default(),
+            });
         }
         Ok(envelope)
     }

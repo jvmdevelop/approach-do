@@ -25,10 +25,19 @@ export function PatientApp() {
     { key: "payments", label: t("nav.payments"), icon: <AccountBalanceWalletOutlinedIcon /> },
   ];
 
-  return <AppShell tabs={tabs} active={tab} onChange={setTab}>
-    {tab === "visits" && <VisitsPage onBook={() => setTab("book")} />}
-    {tab === "book" && <BookingWizard clinic={session.clinic.id} branchId={session.branchId} book={api.book} onDone={() => setTab("visits")} />}
-    {tab === "seeings" && <SeeingsPage />}
-    {tab === "payments" && <PaymentsPage />}
-  </AppShell>;
+  return (
+    <AppShell tabs={tabs} active={tab} onChange={setTab}>
+      {tab === "visits" && <VisitsPage onBook={() => setTab("book")} />}
+      {tab === "book" && (
+        <BookingWizard
+          clinic={session.clinic.id}
+          branchId={session.branchId}
+          book={api.book}
+          onDone={() => setTab("visits")}
+        />
+      )}
+      {tab === "seeings" && <SeeingsPage />}
+      {tab === "payments" && <PaymentsPage />}
+    </AppShell>
+  );
 }

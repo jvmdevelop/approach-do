@@ -11,16 +11,29 @@ export function absoluteTime(day: number, time: number) {
 }
 
 export function formatTime(ts: number, language: string) {
-  return new Intl.DateTimeFormat(locale(language), { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit" }).format(ts * 1000);
+  return new Intl.DateTimeFormat(locale(language), { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit" }).format(
+    ts * 1000,
+  );
 }
 
 export function formatDate(ts: number, language: string, withWeekday = true) {
-  return new Intl.DateTimeFormat(locale(language), { timeZone: TIME_ZONE, day: "numeric", month: "long", ...(withWeekday ? { weekday: "short" } : {}) }).format(ts * 1000);
+  return new Intl.DateTimeFormat(locale(language), {
+    timeZone: TIME_ZONE,
+    day: "numeric",
+    month: "long",
+    ...(withWeekday ? { weekday: "short" } : {}),
+  }).format(ts * 1000);
 }
 
-export function formatIsoDate(iso: string, language: string, options: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", weekday: "short" }) {
+export function formatIsoDate(
+  iso: string,
+  language: string,
+  options: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", weekday: "short" },
+) {
   const date = Date.parse(`${iso.replace(/^(\d{2})\.(\d{2})\.(\d{4})$/, "$3-$2-$1")}T12:00:00+05:00`);
-  return Number.isNaN(date) ? iso : new Intl.DateTimeFormat(locale(language), { timeZone: TIME_ZONE, ...options }).format(date);
+  return Number.isNaN(date)
+    ? iso
+    : new Intl.DateTimeFormat(locale(language), { timeZone: TIME_ZONE, ...options }).format(date);
 }
 
 export function formatMoney(value: number | string, language: string) {
@@ -60,7 +73,12 @@ export function formatPhoneInput(value: string) {
 }
 
 export function initials(fullname: string) {
-  return fullname.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("");
+  return fullname
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("");
 }
 
 export function shortName(fullname: string) {

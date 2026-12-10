@@ -70,11 +70,19 @@ export function plainText(value: string) {
     .replace(/<\/t[dh]>/gi, " ")
     .replace(/<li[^>]*>/gi, "- ");
   const text = new DOMParser().parseFromString(marked, "text/html").body.textContent ?? "";
-  return text.split("\n").map((line) => line.replace(/\s+/g, " ").trim()).filter((line) => line && line !== "-").join("\n");
+  return text
+    .split("\n")
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter((line) => line && line !== "-")
+    .join("\n");
 }
 
 function fieldValue(type: string, options: string, value: string) {
-  const parts = () => value.split("|").map((part) => plainText(part)).filter(Boolean);
+  const parts = () =>
+    value
+      .split("|")
+      .map((part) => plainText(part))
+      .filter(Boolean);
   if (type === "select2" || type === "checkbox") return parts().join(", ");
   if (type === "mkb") return [...new Set(parts().filter((part) => !/^\d+$/.test(part)))].join(", ");
   const text = plainText(value);
@@ -89,10 +97,18 @@ export function parseProtocol(data: string): ProtocolField[] | null {
   try {
     const rows = unserialize(data);
     if (!Array.isArray(rows)) return null;
-    return rows.filter(Array.isArray).map((row: unknown[]) => {
-      const [label, type, options, , , value] = row.map((cell) => (cell === null || cell === undefined ? "" : String(cell)));
-      return { label: plainText(label ?? "").replace(/[\s:=]+$/, ""), value: fieldValue(type ?? "", options ?? "", value ?? "") };
-    }).filter((field) => field.value);
+    return rows
+      .filter(Array.isArray)
+      .map((row: unknown[]) => {
+        const [label, type, options, , , value] = row.map((cell) =>
+          cell === null || cell === undefined ? "" : String(cell),
+        );
+        return {
+          label: plainText(label ?? "").replace(/[\s:=]+$/, ""),
+          value: fieldValue(type ?? "", options ?? "", value ?? ""),
+        };
+      })
+      .filter((field) => field.value);
   } catch {
     return null;
   }

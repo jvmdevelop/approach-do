@@ -17,7 +17,10 @@ const LOCKOUT: Duration = Duration::from_secs(5 * 60);
 
 pub fn hash_password(password: &str) -> String {
     let salt = SaltString::generate(&mut OsRng);
-    Argon2::default().hash_password(password.as_bytes(), &salt).expect("argon2 hash").to_string()
+    Argon2::default()
+        .hash_password(password.as_bytes(), &salt)
+        .expect("argon2 hash")
+        .to_string()
 }
 
 pub fn verify_password(password: &str, hash: &str) -> bool {
@@ -41,11 +44,19 @@ pub fn token_hash(token: &str) -> String {
 }
 
 pub fn generate_password() -> String {
-    rand::thread_rng().sample_iter(&Alphanumeric).filter(|c| !b"0O1lI".contains(c)).take(10).map(char::from).collect()
+    rand::thread_rng()
+        .sample_iter(&Alphanumeric)
+        .filter(|c| !b"0O1lI".contains(c))
+        .take(10)
+        .map(char::from)
+        .collect()
 }
 
 pub fn unix_now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 #[derive(Default)]

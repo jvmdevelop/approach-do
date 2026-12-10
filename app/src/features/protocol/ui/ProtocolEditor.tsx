@@ -14,16 +14,26 @@ const TEMPLATES = {
 
 type Template = keyof typeof TEMPLATES;
 
-type ProtocolEditorProps = { patientId: number; patientName: string; seeing?: Seeing; onClose: () => void; onSaved: () => void };
+type ProtocolEditorProps = {
+  patientId: number;
+  patientName: string;
+  seeing?: Seeing;
+  onClose: () => void;
+  onSaved: () => void;
+};
 
 export function ProtocolEditor({ patientId, patientName, seeing, onClose, onSaved }: ProtocolEditorProps) {
   const { t } = useTranslation();
   const [template, setTemplate] = useState<Template>("consultation");
-  const [texts, setTexts] = useState<Record<string, string>>(() => Object.fromEntries((seeing?.details ?? []).map((d) => [d.group_name, d.data])));
+  const [texts, setTexts] = useState<Record<string, string>>(() =>
+    Object.fromEntries((seeing?.details ?? []).map((d) => [d.group_name, d.data])),
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
-  const names = seeing ? seeing.details.map((d) => d.group_name) : TEMPLATES[template].map((key) => t(`protocol.${key}`));
+  const names = seeing
+    ? seeing.details.map((d) => d.group_name)
+    : TEMPLATES[template].map((key) => t(`protocol.${key}`));
   const filled = names.some((name) => texts[name]?.trim());
   const changed = seeing ? seeing.details.some((d) => (texts[d.group_name] ?? "") !== d.data) : filled;
 
@@ -58,29 +68,110 @@ export function ProtocolEditor({ patientId, patientName, seeing, onClose, onSave
     }
   }
 
-  return <Dialog open fullScreen onClose={requestClose} slotProps={{ paper: { sx: { borderRadius: 0, bgcolor: "background.default" } } }}>
-    <Box sx={{ width: "100%", maxWidth: 640, mx: "auto", px: 2, pt: "calc(8px + env(safe-area-inset-top))", pb: 3, flex: 1 }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 2 }}>
-        <IconButton edge="start" onClick={requestClose} disabled={saving} aria-label={t("common.back")}><CloseRoundedIcon /></IconButton>
-        <Box sx={{ minWidth: 0 }}>
-          <Typography component="h1" sx={{ fontSize: 18, fontWeight: 700, lineHeight: 1.25 }}>{t(seeing ? "protocol.edit" : "doctor.newProtocol")}</Typography>
-          <Typography variant="body2" color="text.secondary" noWrap>{patientName}</Typography>
+  return (
+    <Dialog
+      open
+      fullScreen
+      onClose={requestClose}
+      slotProps={{ paper: { sx: { borderRadius: 0, bgcolor: "background.default" } } }}
+    >
+      <Box
+        sx={{
+          width: "100%",
+          maxWidth: 640,
+          mx: "auto",
+          px: 2,
+          pt: "calc(8px + env(safe-area-inset-top))",
+          pb: 3,
+          flex: 1,
+        }}
+      >
+        <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: 2 }}>
+          <IconButton edge="start" onClick={requestClose} disabled={saving} aria-label={t("common.back")}>
+            <CloseRoundedIcon />
+          </IconButton>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography component="h1" sx={{ fontSize: 18, fontWeight: 700, lineHeight: 1.25 }}>
+              {t(seeing ? "protocol.edit" : "doctor.newProtocol")}
+            </Typography>
+            <Typography variant="body2" color="text.secondary" noWrap>
+              {patientName}
+            </Typography>
+          </Box>
+        </Stack>
+        {!seeing && (
+          <Stack direction="row" spacing={1} sx={{ mb: 2, overflowX: "auto" }}>
+            {(Object.keys(TEMPLATES) as Template[]).map((key) => (
+              <Chip
+                key={key}
+                clickable
+                label={t(`protocol.${key}`)}
+                color={template === key ? "primary" : "default"}
+                variant={template === key ? "filled" : "outlined"}
+                aria-pressed={template === key}
+                onClick={() => setTemplate(key)}
+                sx={{ height: 40, flex: "none" }}
+              />
+            ))}
+          </Stack>
+        )}
+        <Stack spacing={2}>
+          {names.map((name) => (
+            <TextField
+              key={name}
+              label={name}
+              value={texts[name] ?? ""}
+              onChange={(event) => setTexts({ ...texts, [name]: event.target.value })}
+              disabled={saving}
+              multiline
+              minRows={2}
+              fullWidth
+              slotProps={{ htmlInput: { maxLength: 5000 } }}
+            />
+          ))}
+        </Stack>
+        {error && (
+          <Alert severity="error" sx={{ mt: 2 }}>
+            {error}
+          </Alert>
+        )}
+        {confirmClose && (
+          <Alert
+            severity="warning"
+            sx={{ mt: 2 }}
+            action={
+              <Stack direction="row">
+                <Button color="inherit" size="small" onClick={() => setConfirmClose(false)}>
+                  {t("protocol.stay")}
+                </Button>
+                <Button color="inherit" size="small" onClick={onClose}>
+                  {t("protocol.discard")}
+                </Button>
+              </Stack>
+            }
+          >
+            {t("protocol.unsaved")}
+          </Alert>
+        )}
+      </Box>
+      <Box
+        sx={{
+          position: "sticky",
+          bottom: 0,
+          bgcolor: "background.default",
+          borderTop: 1,
+          borderColor: "divider",
+          px: 2,
+          pt: 1.5,
+          pb: "calc(12px + env(safe-area-inset-bottom))",
+        }}
+      >
+        <Box sx={{ maxWidth: 640, mx: "auto" }}>
+          <Button fullWidth size="large" variant="contained" onClick={save} loading={saving} disabled={!filled}>
+            {t("protocol.save")}
+          </Button>
         </Box>
-      </Stack>
-      {!seeing && <Stack direction="row" spacing={1} sx={{ mb: 2, overflowX: "auto" }}>
-        {(Object.keys(TEMPLATES) as Template[]).map((key) => <Chip key={key} clickable label={t(`protocol.${key}`)} color={template === key ? "primary" : "default"} variant={template === key ? "filled" : "outlined"} aria-pressed={template === key} onClick={() => setTemplate(key)} sx={{ height: 40, flex: "none" }} />)}
-      </Stack>}
-      <Stack spacing={2}>
-        {names.map((name) => <TextField key={name} label={name} value={texts[name] ?? ""} onChange={(event) => setTexts({ ...texts, [name]: event.target.value })} disabled={saving} multiline minRows={2} fullWidth slotProps={{ htmlInput: { maxLength: 5000 } }} />)}
-      </Stack>
-      {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
-      {confirmClose && <Alert severity="warning" sx={{ mt: 2 }} action={<Stack direction="row">
-        <Button color="inherit" size="small" onClick={() => setConfirmClose(false)}>{t("protocol.stay")}</Button>
-        <Button color="inherit" size="small" onClick={onClose}>{t("protocol.discard")}</Button>
-      </Stack>}>{t("protocol.unsaved")}</Alert>}
-    </Box>
-    <Box sx={{ position: "sticky", bottom: 0, bgcolor: "background.default", borderTop: 1, borderColor: "divider", px: 2, pt: 1.5, pb: "calc(12px + env(safe-area-inset-bottom))" }}>
-      <Box sx={{ maxWidth: 640, mx: "auto" }}><Button fullWidth size="large" variant="contained" onClick={save} loading={saving} disabled={!filled}>{t("protocol.save")}</Button></Box>
-    </Box>
-  </Dialog>;
+      </Box>
+    </Dialog>
+  );
 }

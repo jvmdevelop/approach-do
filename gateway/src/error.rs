@@ -45,10 +45,24 @@ impl IntoResponse for AppError {
             Self::BadRequest(code) => (StatusCode::BAD_REQUEST, *code, None),
             Self::Conflict(code) => (StatusCode::CONFLICT, *code, None),
             Self::Upstream(error) => match error {
-                ApiError::Rejected { .. } => (StatusCode::UNPROCESSABLE_ENTITY, "upstream_rejected", error.api_message().map(str::to_owned)),
-                ApiError::Http { status, .. } if status.as_u16() == 404 => (StatusCode::NOT_FOUND, "not_found", error.api_message().map(str::to_owned)),
-                ApiError::Http { status, .. } if status.is_client_error() && status.as_u16() != 401 && status.as_u16() != 403 => {
-                    (StatusCode::UNPROCESSABLE_ENTITY, "upstream_rejected", error.api_message().map(str::to_owned))
+                ApiError::Rejected { .. } => (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "upstream_rejected",
+                    error.api_message().map(str::to_owned),
+                ),
+                ApiError::Http { status, .. } if status.as_u16() == 404 => (
+                    StatusCode::NOT_FOUND,
+                    "not_found",
+                    error.api_message().map(str::to_owned),
+                ),
+                ApiError::Http { status, .. }
+                    if status.is_client_error() && status.as_u16() != 401 && status.as_u16() != 403 =>
+                {
+                    (
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "upstream_rejected",
+                        error.api_message().map(str::to_owned),
+                    )
                 }
                 _ => (StatusCode::BAD_GATEWAY, "upstream_unavailable", None),
             },

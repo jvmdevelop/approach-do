@@ -1,4 +1,7 @@
-use std::{collections::{BTreeSet, HashSet}, time::Duration};
+use std::{
+    collections::{BTreeSet, HashSet},
+    time::Duration,
+};
 
 use serde_json::{Value, json};
 
@@ -16,7 +19,11 @@ pub const DAYS_AHEAD: i64 = 14;
 const MIN: Duration = Duration::from_secs(60);
 
 pub fn almaty_midnight(date: &str) -> i64 {
-    let (y, m, d) = (date[0..4].parse::<i64>().unwrap_or(1970), date[5..7].parse::<i64>().unwrap_or(1), date[8..10].parse::<i64>().unwrap_or(1));
+    let (y, m, d) = (
+        date[0..4].parse::<i64>().unwrap_or(1970),
+        date[5..7].parse::<i64>().unwrap_or(1),
+        date[8..10].parse::<i64>().unwrap_or(1),
+    );
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -52,7 +59,10 @@ pub fn hm(seconds: i64) -> String {
 }
 
 fn number(value: &Value) -> f64 {
-    value.as_f64().or_else(|| value.as_str().and_then(|text| text.parse().ok())).unwrap_or(0.0)
+    value
+        .as_f64()
+        .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+        .unwrap_or(0.0)
 }
 
 fn rows(value: &Value) -> impl Iterator<Item = &Value> {
@@ -64,12 +74,21 @@ fn parse_ids(ids: &str) -> Vec<u64> {
 }
 
 pub async fn online_booking(state: &AppState, clinic: &str, branch_id: u64) -> AppResult<Option<Value>> {
-    let data = state.cached(clinic, "bookingservices", query([("branch_id", branch_id.to_string())]), MIN * 2).await?;
+    let data = state
+        .cached(
+            clinic,
+            "bookingservices",
+            query([("branch_id", branch_id.to_string())]),
+            MIN * 2,
+        )
+        .await?;
     if data["services"].as_array().is_none_or(|services| services.is_empty()) {
         return Ok(None);
     }
     if state.source_id.is_none() {
-        let sources = state.cached(clinic, "patientsources", query([("limit", "100".into())]), MIN * 10).await?;
+        let sources = state
+            .cached(clinic, "patientsources", query([("limit", "100".into())]), MIN * 10)
+            .await?;
         if sources.as_array().is_none_or(|items| items.is_empty()) {
             return Ok(None);
         }
@@ -79,28 +98,57 @@ pub async fn online_booking(state: &AppState, clinic: &str, branch_id: u64) -> A
 
 async fn journal(state: &AppState, clinic: &str) -> AppResult<Value> {
     let since = format!("{} 00:00:00", iso_day(today() - 365 * DAY));
-    state.cached_all(clinic, "journal", query([("last_update_time", since), ("rec_status", "1".into()), ("limit", "100".into())]), MIN).await
+    state
+        .cached_all(
+            clinic,
+            "journal",
+            query([
+                ("last_update_time", since),
+                ("rec_status", "1".into()),
+                ("limit", "100".into()),
+            ]),
+            MIN,
+        )
+        .await
 }
 
 async fn services(state: &AppState, clinic: &str, branch_id: u64) -> AppResult<Vec<Value>> {
-    let all = state.cached_all(clinic, "services", query([("branch_id", branch_id.to_string()), ("limit", "100".into())]), MIN * 10).await?;
-    Ok(rows(&all).filter(|s| s["status"].as_i64() != Some(0) && s["isonline"].as_i64() != Some(0)).cloned().collect())
+    let all = state
+        .cached_all(
+            clinic,
+            "services",
+            query([("branch_id", branch_id.to_string()), ("limit", "100".into())]),
+            MIN * 10,
+        )
+        .await?;
+    Ok(rows(&all)
+        .filter(|s| s["status"].as_i64() != Some(0) && s["isonline"].as_i64() != Some(0))
+        .cloned()
+        .collect())
 }
 
 fn performers(journal: &Value, branch_id: u64, service_id: u64) -> BTreeSet<u64> {
     rows(journal)
-        .filter(|r| r["branch_id"].as_u64() == Some(branch_id) && rows(&r["details"]).any(|d| d["service_id"].as_u64() == Some(service_id)))
+        .filter(|r| {
+            r["branch_id"].as_u64() == Some(branch_id)
+                && rows(&r["details"]).any(|d| d["service_id"].as_u64() == Some(service_id))
+        })
         .filter_map(|r| r["master_id"].as_u64())
         .collect()
 }
 
 fn masters_for(journal: &Value, branch_id: u64, ids: &[u64]) -> BTreeSet<u64> {
-    ids.iter().map(|id| performers(journal, branch_id, *id)).reduce(|a, b| &a & &b).unwrap_or_default()
+    ids.iter()
+        .map(|id| performers(journal, branch_id, *id))
+        .reduce(|a, b| &a & &b)
+        .unwrap_or_default()
 }
 
 pub async fn catalog(state: &AppState, clinic: &str, branch_id: u64) -> AppResult<Value> {
     let journal = journal(state, clinic).await?;
-    let categories = state.cached(clinic, "servicecategories", query([("limit", "100".into())]), MIN * 10).await?;
+    let categories = state
+        .cached(clinic, "servicecategories", query([("limit", "100".into())]), MIN * 10)
+        .await?;
     let items: Vec<Value> = services(state, clinic, branch_id)
         .await?
         .iter()
@@ -124,13 +172,18 @@ pub async fn staff(state: &AppState, clinic: &str, branch_id: u64, service_ids: 
     let links = state.cached_all(clinic, "userpositions", list(), MIN * 10).await?;
     let positions = state.cached_all(clinic, "positions", list(), MIN * 10).await?;
     let known = services(state, clinic, branch_id).await?;
-    let chosen: Vec<&Value> = known.iter().filter(|s| s["id"].as_u64().is_some_and(|id| ids.contains(&id))).collect();
+    let chosen: Vec<&Value> = known
+        .iter()
+        .filter(|s| s["id"].as_u64().is_some_and(|id| ids.contains(&id)))
+        .collect();
     let cost: f64 = chosen.iter().map(|s| number(&s["cost"])).sum();
     let duration: i64 = chosen.iter().filter_map(|s| s["duration"].as_i64()).sum();
     let position = |user: &Value| {
         let link = rows(&links).find(|l| l["user_id"] == user["id"])?;
         let id = number(&link["pos_id"]) as u64;
-        rows(&positions).find(|p| p["id"].as_u64() == Some(id)).map(|p| p["name"].clone())
+        rows(&positions)
+            .find(|p| p["id"].as_u64() == Some(id))
+            .map(|p| p["name"].clone())
     };
     let doctors: Vec<Value> = rows(&users)
         .filter(|u| u["id"].as_u64().is_some_and(|id| masters.contains(&id)))
@@ -140,7 +193,13 @@ pub async fn staff(state: &AppState, clinic: &str, branch_id: u64, service_ids: 
 }
 
 fn shifts_for(worktime: &[(i64, i64, i64)], day: i64, today: i64) -> Vec<(i64, i64)> {
-    let on = |target: i64| worktime.iter().filter(|(d, _, _)| *d == target).map(|(_, from, to)| (*from, *to)).collect::<Vec<_>>();
+    let on = |target: i64| {
+        worktime
+            .iter()
+            .filter(|(d, _, _)| *d == target)
+            .map(|(_, from, to)| (*from, *to))
+            .collect::<Vec<_>>()
+    };
     let exact = on(day);
     if !exact.is_empty() || day == today || is_sunday(day) || worktime.iter().any(|(d, _, _)| *d > today) {
         return exact;
@@ -163,17 +222,39 @@ pub fn free_slots(shifts: &[(i64, i64)], busy: &[(i64, i64)], duration: i64, ear
     slots.into_iter().collect()
 }
 
-pub async fn slots(state: &AppState, clinic: &str, branch_id: u64, service_ids: &str, staff_id: u64, date: &str) -> AppResult<Value> {
+pub async fn slots(
+    state: &AppState,
+    clinic: &str,
+    branch_id: u64,
+    service_ids: &str,
+    staff_id: u64,
+    date: &str,
+) -> AppResult<Value> {
     let ids = parse_ids(service_ids);
     let journal = journal(state, clinic).await?;
     let known = services(state, clinic, branch_id).await?;
-    let durations: Vec<i64> = known.iter().filter(|s| s["id"].as_u64().is_some_and(|id| ids.contains(&id))).filter_map(|s| s["duration"].as_i64()).collect();
+    let durations: Vec<i64> = known
+        .iter()
+        .filter(|s| s["id"].as_u64().is_some_and(|id| ids.contains(&id)))
+        .filter_map(|s| s["duration"].as_i64())
+        .collect();
     let duration: i64 = durations.iter().sum();
     let unique: HashSet<&u64> = ids.iter().collect();
-    if duration <= 0 || durations.len() != unique.len() || unique.len() != ids.len() || !masters_for(&journal, branch_id, &ids).contains(&staff_id) {
+    if duration <= 0
+        || durations.len() != unique.len()
+        || unique.len() != ids.len()
+        || !masters_for(&journal, branch_id, &ids).contains(&staff_id)
+    {
         return Err(AppError::BadRequest("invalid_booking"));
     }
-    let worktime = state.cached_all(clinic, "worktime", query([("doc_id", staff_id.to_string()), ("limit", "100".into())]), MIN * 5).await?;
+    let worktime = state
+        .cached_all(
+            clinic,
+            "worktime",
+            query([("doc_id", staff_id.to_string()), ("limit", "100".into())]),
+            MIN * 5,
+        )
+        .await?;
     let worktime: Vec<(i64, i64, i64)> = rows(&worktime)
         .filter(|w| w["branch_id"].as_u64() == Some(branch_id) && w["doc_id"].as_u64() == Some(staff_id))
         .filter_map(|w| Some((w["day"].as_i64()?, w["time_from"].as_i64()?, w["time_to"].as_i64()?)))
@@ -182,7 +263,11 @@ pub async fn slots(state: &AppState, clinic: &str, branch_id: u64, service_ids: 
     let mut days = Vec::new();
     for day in (0..DAYS_AHEAD).map(|i| today + i * DAY) {
         let mut busy: Vec<(i64, i64)> = rows(&journal)
-            .filter(|r| r["master_id"].as_u64() == Some(staff_id) && r["day"].as_i64() == Some(day) && r["rec_status"].as_i64() != Some(0))
+            .filter(|r| {
+                r["master_id"].as_u64() == Some(staff_id)
+                    && r["day"].as_i64() == Some(day)
+                    && r["rec_status"].as_i64() != Some(0)
+            })
             .filter_map(|r| Some((r["timefrom"].as_i64()?, r["timeto"].as_i64()?)))
             .collect();
         busy.extend(state.store.busy_requests(clinic, staff_id, day)?);
@@ -192,8 +277,16 @@ pub async fn slots(state: &AppState, clinic: &str, branch_id: u64, service_ids: 
             days.push((day, free));
         }
     }
-    let wanted = if date.is_empty() { days.first().map(|(day, _)| *day) } else { Some(almaty_midnight(date)) };
-    let free = days.iter().find(|(day, _)| Some(*day) == wanted).map(|(_, free)| free.clone()).unwrap_or_default();
+    let wanted = if date.is_empty() {
+        days.first().map(|(day, _)| *day)
+    } else {
+        Some(almaty_midnight(date))
+    };
+    let free = days
+        .iter()
+        .find(|(day, _)| Some(*day) == wanted)
+        .map(|(_, free)| free.clone())
+        .unwrap_or_default();
     Ok(json!({
         "date": wanted.map(iso_day), "date_ts": wanted, "master_id": staff_id, "service_ids": ids, "min_duration": duration,
         "slots": free.iter().map(|(from, to)| json!({ "from": from, "to": to, "from_time": hm(*from), "to_time": hm(*to) })).collect::<Vec<_>>(),
@@ -220,7 +313,9 @@ pub struct CheckedBooking {
 
 pub async fn check(state: &AppState, b: &Booking<'_>) -> AppResult<CheckedBooking> {
     let available = slots(state, b.clinic, b.branch_id, b.service_ids, b.master_id, b.day).await?;
-    let slot = rows(&available["slots"]).find(|s| s["from_time"] == b.time_from).ok_or(AppError::Conflict("slot_taken"))?;
+    let slot = rows(&available["slots"])
+        .find(|s| s["from_time"] == b.time_from)
+        .ok_or(AppError::Conflict("slot_taken"))?;
     let ids = parse_ids(b.service_ids);
     let known = services(state, b.clinic, b.branch_id).await?;
     let mut cost = 0.0;
@@ -234,10 +329,22 @@ pub async fn check(state: &AppState, b: &Booking<'_>) -> AppResult<CheckedBookin
             json!({ "detail_id": i + 1, "service_id": s["id"], "cost": price, "serv_cost": price, "duration": s["duration"], "detail_status": 1 })
         })
         .collect();
-    Ok(CheckedBooking { details: json!(details), day: almaty_midnight(b.day), from: slot["from"].as_i64().unwrap_or(0), to: slot["to"].as_i64().unwrap_or(0), cost })
+    Ok(CheckedBooking {
+        details: json!(details),
+        day: almaty_midnight(b.day),
+        from: slot["from"].as_i64().unwrap_or(0),
+        to: slot["to"].as_i64().unwrap_or(0),
+        cost,
+    })
 }
 
-pub fn save(state: &AppState, b: &Booking<'_>, checked: &CheckedBooking, patient_id: u64, is_new: bool) -> AppResult<Value> {
+pub fn save(
+    state: &AppState,
+    b: &Booking<'_>,
+    checked: &CheckedBooking,
+    patient_id: u64,
+    is_new: bool,
+) -> AppResult<Value> {
     let id = state
         .store
         .insert_request(NewRequest {
@@ -275,7 +382,10 @@ mod tests {
     fn free_slots_respect_shifts_visits_and_current_time() {
         let shifts = [(32400, 39600)];
         assert_eq!(free_slots(&shifts, &[], 1800, 0).len(), 4);
-        assert_eq!(free_slots(&shifts, &[(33300, 34200)], 1800, 0), vec![(34200, 36000), (36000, 37800), (37800, 39600)]);
+        assert_eq!(
+            free_slots(&shifts, &[(33300, 34200)], 1800, 0),
+            vec![(34200, 36000), (36000, 37800), (37800, 39600)]
+        );
         assert_eq!(free_slots(&shifts, &[], 3600, 35000), vec![(36000, 39600)]);
     }
 

@@ -2,7 +2,13 @@ export type ClinicId = string;
 
 export type Clinic = { id: ClinicId; name: string };
 
-export type Branch = { id: number; name: string; short_name: string | null; director?: string | null; bin?: string | null };
+export type Branch = {
+  id: number;
+  name: string;
+  short_name: string | null;
+  director?: string | null;
+  bin?: string | null;
+};
 
 export type Patient = {
   id: number;
@@ -17,7 +23,15 @@ export type Patient = {
 
 export type User = { id: number; fullname: string; username: string };
 
-export type Service = { id: number; branch_id: number; cat_id: number; name: string; cost: string | number; duration: number; status: number };
+export type Service = {
+  id: number;
+  branch_id: number;
+  cat_id: number;
+  name: string;
+  cost: string | number;
+  duration: number;
+  status: number;
+};
 
 export type BookingCategory = { id: number; name: string; branch_id: number };
 
@@ -59,7 +73,14 @@ export type Availability = {
   available_dates: string[];
 };
 
-export type JournalDetail = { detail_id: number; service_id: number; cost: number; serv_cost: number; duration: number; detail_status: number };
+export type JournalDetail = {
+  detail_id: number;
+  service_id: number;
+  cost: number;
+  serv_cost: number;
+  duration: number;
+  detail_status: number;
+};
 
 export type JournalRecord = {
   id: number;
@@ -79,7 +100,16 @@ export type JournalRecord = {
 
 export type SeeingDetail = { detail_id: number; group_num: number; group_name: string; data: string };
 
-export type Seeing = { id: number; patient_id: number; user_id: number; create_date: number; status: number; branch_id: number; local?: boolean; details: SeeingDetail[] };
+export type Seeing = {
+  id: number;
+  patient_id: number;
+  user_id: number;
+  create_date: number;
+  status: number;
+  branch_id: number;
+  local?: boolean;
+  details: SeeingDetail[];
+};
 
 export type ProtocolSection = { name: string; text: string };
 
@@ -95,9 +125,27 @@ export type Payment = {
   branch_id: number;
 };
 
-export type PaymentCheck = { id: number; number: string; patient_id: number; money: number; type: number; time: number; url: string | null; status: number; branch_id: number };
+export type PaymentCheck = {
+  id: number;
+  number: string;
+  patient_id: number;
+  money: number;
+  type: number;
+  time: number;
+  url: string | null;
+  status: number;
+  branch_id: number;
+};
 
-export type WorkTime = { id: number; branch_id: number; day: number; time_from: number; time_to: number; user_id: number; doc_id: number };
+export type WorkTime = {
+  id: number;
+  branch_id: number;
+  day: number;
+  time_from: number;
+  time_to: number;
+  user_id: number;
+  doc_id: number;
+};
 
 export type AppointmentRequest = {
   branch_id: number;
@@ -129,7 +177,13 @@ export type CreatedAppointment = {
   duration: number;
 };
 
-export type CancelledAppointment = { id: number; status: 0; calling_res: string | null; comment: string | null; cancelled_at: string };
+export type CancelledAppointment = {
+  id: number;
+  status: 0;
+  calling_res: string | null;
+  comment: string | null;
+  cancelled_at: string;
+};
 
 export type Role = "patient" | "doctor";
 
@@ -146,7 +200,11 @@ export type Schedule = { records: JournalRecord[]; worktime: WorkTime[] };
 export type StaffName = { id: number; fullname: string };
 
 export class ApiFailure extends Error {
-  constructor(readonly code: string, readonly details: string | null = null, readonly status = 0) {
+  constructor(
+    readonly code: string,
+    readonly details: string | null = null,
+    readonly status = 0,
+  ) {
     super(code);
     this.name = "ApiFailure";
   }

@@ -23,12 +23,22 @@ pub struct AppState {
 }
 
 pub fn query<const N: usize>(pairs: [(&str, String); N]) -> Query {
-    pairs.into_iter().filter(|(_, value)| !value.is_empty()).map(|(key, value)| (key.to_owned(), value)).collect()
+    pairs
+        .into_iter()
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect()
 }
 
 impl AppState {
     pub fn new(clinics: Clinics, store: Store, source_id: Option<u64>) -> Self {
-        Self { clinics: Arc::new(clinics), store: Arc::new(store), cache: Arc::new(Cache::default()), throttle: Arc::new(Throttle::default()), source_id }
+        Self {
+            clinics: Arc::new(clinics),
+            store: Arc::new(store),
+            cache: Arc::new(Cache::default()),
+            throttle: Arc::new(Throttle::default()),
+            source_id,
+        }
     }
 
     pub fn client(&self, clinic: &str) -> AppResult<Arc<MyDocClient>> {
@@ -41,14 +51,34 @@ impl AppState {
 
     pub async fn cached(&self, clinic: &str, path: &str, query: Query, ttl: Duration) -> AppResult<Value> {
         let client = self.client(clinic)?;
-        let key = format!("{clinic}:{path}?{}", query.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&"));
-        Ok(self.cache.get_or_load(key, ttl, || async move { client.get(path, &query).await }).await?)
+        let key = format!(
+            "{clinic}:{path}?{}",
+            query
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join("&")
+        );
+        Ok(self
+            .cache
+            .get_or_load(key, ttl, || async move { client.get(path, &query).await })
+            .await?)
     }
 
     pub async fn cached_all(&self, clinic: &str, path: &str, query: Query, ttl: Duration) -> AppResult<Value> {
         let client = self.client(clinic)?;
-        let key = format!("{clinic}:{path}?all&{}", query.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&"));
-        Ok(self.cache.get_or_load(key, ttl, || async move { client.get_all(path, &query).await }).await?)
+        let key = format!(
+            "{clinic}:{path}?all&{}",
+            query
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join("&")
+        );
+        Ok(self
+            .cache
+            .get_or_load(key, ttl, || async move { client.get_all(path, &query).await })
+            .await?)
     }
 
     pub async fn fresh(&self, clinic: &str, path: &str, query: Query) -> AppResult<Value> {
@@ -63,16 +93,30 @@ impl AppState {
 
     pub async fn appointment_defaults(&self, clinic: &str) -> AppResult<(u64, u64)> {
         const LONG: Duration = Duration::from_secs(3600);
-        let countries = self.cached(clinic, "countries", query([("code", "KZ".into()), ("limit", "1".into())]), LONG).await?;
-        let country = countries.get(0).and_then(|c| c["id"].as_u64()).ok_or(AppError::Internal("country KZ missing".into()))?;
+        let countries = self
+            .cached(
+                clinic,
+                "countries",
+                query([("code", "KZ".into()), ("limit", "1".into())]),
+                LONG,
+            )
+            .await?;
+        let country = countries
+            .get(0)
+            .and_then(|c| c["id"].as_u64())
+            .ok_or(AppError::Internal("country KZ missing".into()))?;
         let source = match self.source_id {
             Some(id) => id,
             None => {
-                let sources = self.cached(clinic, "patientsources", query([("limit", "100".into())]), LONG).await?;
+                let sources = self
+                    .cached(clinic, "patientsources", query([("limit", "100".into())]), LONG)
+                    .await?;
                 let list = sources.as_array().cloned().unwrap_or_default();
                 let hint = |name: &str| {
                     let name = name.to_lowercase();
-                    ["прилож", "mobile", "app", "mydoc", "онлайн", "online"].iter().any(|h| name.contains(h))
+                    ["прилож", "mobile", "app", "mydoc", "онлайн", "online"]
+                        .iter()
+                        .any(|h| name.contains(h))
                 };
                 list.iter()
                     .find(|s| s["name"].as_str().is_some_and(hint))
@@ -97,7 +141,13 @@ pub struct SessionUser {
 
 impl SessionUser {
     pub fn from(user: &User, clinic: Clinic) -> Self {
-        Self { role: user.role, clinic, person_id: user.person_id, name: user.name.clone(), branch_id: user.branch_id }
+        Self {
+            role: user.role,
+            clinic,
+            person_id: user.person_id,
+            name: user.name.clone(),
+            branch_id: user.branch_id,
+        }
     }
 }
 
@@ -108,7 +158,11 @@ pub struct CurrentUser {
 
 impl CurrentUser {
     pub fn require(&self, role: Role) -> AppResult<&User> {
-        if self.user.role == role { Ok(&self.user) } else { Err(AppError::Forbidden) }
+        if self.user.role == role {
+            Ok(&self.user)
+        } else {
+            Err(AppError::Forbidden)
+        }
     }
 }
 
@@ -124,7 +178,10 @@ impl FromRequestParts<AppState> for CurrentUser {
             .filter(|token| token.len() == 64)
             .ok_or(AppError::Unauthorized)?;
         let token_hash = auth::token_hash(token);
-        let user = state.store.session_user(&token_hash, auth::unix_now())?.ok_or(AppError::Unauthorized)?;
+        let user = state
+            .store
+            .session_user(&token_hash, auth::unix_now())?
+            .ok_or(AppError::Unauthorized)?;
         Ok(Self { user, token_hash })
     }
 }

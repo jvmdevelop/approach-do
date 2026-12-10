@@ -1,6 +1,13 @@
 export type IinInfo = { dob: string; sex: 0 | 1 };
 
-const CENTURY: Record<string, [number, 0 | 1]> = { "1": [1800, 1], "2": [1800, 0], "3": [1900, 1], "4": [1900, 0], "5": [2000, 1], "6": [2000, 0] };
+const CENTURY: Record<string, [number, 0 | 1]> = {
+  "1": [1800, 1],
+  "2": [1800, 0],
+  "3": [1900, 1],
+  "4": [1900, 0],
+  "5": [2000, 1],
+  "6": [2000, 0],
+};
 
 export function parseIin(iin: string): IinInfo | null {
   if (!/^\d{12}$/.test(iin)) return null;
