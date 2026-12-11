@@ -67,8 +67,7 @@ export function AppShell<K extends string>({ tabs, active, onChange, children }:
         elevation={0}
         color="inherit"
         sx={{
-          bgcolor: (theme) => alpha(theme.palette.background.paper, 0.88),
-          backdropFilter: "saturate(180%) blur(14px)",
+          bgcolor: "background.paper",
           color: "text.primary",
           borderBottom: 1,
           borderColor: "divider",
@@ -208,8 +207,7 @@ export function AppShell<K extends string>({ tabs, active, onChange, children }:
             bottom: 0,
             borderTop: 1,
             borderColor: "divider",
-            bgcolor: (theme) => alpha(theme.palette.background.paper, 0.92),
-            backdropFilter: "saturate(180%) blur(14px)",
+            bgcolor: "background.paper",
             pb: "env(safe-area-inset-bottom)",
             zIndex: 10,
           }}
