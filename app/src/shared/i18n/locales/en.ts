@@ -66,6 +66,7 @@ export const en: Messages = {
     continue: "Go to my account",
   },
   errors: {
+    visit_closed: "This visit has already passed or been cancelled",
     slot_taken: "This time is already taken. Choose another one",
     invalid_credentials: "Wrong phone, login or password",
     too_many_attempts: "Too many attempts. Try again in 5 minutes",
@@ -129,6 +130,13 @@ export const en: Messages = {
     moved: "Visit moved",
   },
   visits: {
+    move: "Reschedule",
+    moveTitle: "Reschedule visit",
+    moveFrom: "Current time",
+    moveTo: "New time",
+    moveConfirm: "Reschedule visit",
+    moved: "Visit rescheduled",
+    again: "Book again",
     confirm: "I'll be there",
     decline: "I can't come",
     confirmed: "You confirmed the visit",

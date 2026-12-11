@@ -5,6 +5,7 @@ use axum::{
     extract::{Path, State},
     routing::{delete, get, post},
 };
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
@@ -28,6 +29,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/me/appointments", post(book))
         .route("/api/me/appointments/{id}", delete(cancel))
         .route("/api/me/appointments/{id}/confirm", post(confirm))
+        .route("/api/me/appointments/{id}/move", post(move_visit))
 }
 
 async fn patient_list(state: &AppState, user: &User, path: &'static str, key: &str, ttl: Duration) -> AppResult<Value> {
@@ -135,6 +137,48 @@ pub(super) async fn cancel_visit(state: &AppState, user: &User, id: u64) -> AppR
         state.store.add_opening(visit.opening(&user.clinic, user.person_id))?;
     }
     Ok(result)
+}
+
+#[derive(Deserialize)]
+struct MoveBody {
+    day: String,
+    time_from: String,
+}
+
+async fn move_visit(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<u64>,
+    Json(body): Json<MoveBody>,
+) -> AppResult<Json<Value>> {
+    let user = current.require(Role::Patient)?;
+    let visit = Visit::parse(&own_record(&state, user, id).await?).ok_or(AppError::NotFound)?;
+    let now = unix_now();
+    if !visit.is_upcoming(now) {
+        return Err(AppError::Conflict("visit_closed"));
+    }
+    let target = VisitBody::rescheduled(&visit, body.day, body.time_from);
+    if !target.is_valid() || target.starts() <= now || target.starts() == visit.starts() {
+        return Err(AppError::BadRequest("invalid_booking"));
+    }
+    let moved = if is_local(id) {
+        let booking = target.booking(&user.clinic);
+        let checked = requests::check(&state, &booking).await?;
+        requests::reschedule(&state, &booking, &checked, id)?
+    } else {
+        let moved = state
+            .client(&user.clinic)?
+            .patch(&format!("appointments/{id}"), target.change())
+            .await;
+        state.invalidate(&user.clinic, &BOOKING_CACHE);
+        moved?
+    };
+    target.close_opening(&state, &user.clinic)?;
+    let overlaps = target.starts() < visit.ends() && target.starts() + visit.duration() > visit.starts();
+    if !overlaps {
+        state.store.add_opening(visit.opening(&user.clinic, user.person_id))?;
+    }
+    Ok(Json(moved))
 }
 
 async fn book(

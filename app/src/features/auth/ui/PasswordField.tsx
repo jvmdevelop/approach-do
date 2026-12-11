@@ -20,8 +20,7 @@ export function PasswordField({ value, onChange, error }: PasswordFieldProps) {
       value={value}
       onChange={(event) => onChange(event.target.value)}
       error={Boolean(error)}
-      helperText={error || " "}
-      sx={{ mt: "0 !important" }}
+      helperText={error}
       slotProps={{
         input: {
           endAdornment: (

@@ -13,9 +13,9 @@ import type {
 } from "../../../shared/api/types";
 import { formatIsoDate } from "../../../shared/lib/format";
 import { invalidate, useResource } from "../../../shared/lib/useResource";
-import { errorText } from "../../../shared/ui/states";
+import { LoadingList, errorText } from "../../../shared/ui/states";
 import { NO_FILTER } from "../model/catalog";
-import type { BookingDetails, Step } from "../model/types";
+import type { BookingDetails, BookingPreset, Step } from "../model/types";
 import { useBackGesture } from "../model/useBackGesture";
 import { ActionBar } from "./ActionBar";
 import { BookingDone } from "./BookingDone";
@@ -24,19 +24,20 @@ import { DoctorStep } from "./DoctorStep";
 import { ServiceStep } from "./ServiceStep";
 import { TimeStep } from "./TimeStep";
 
-export type { BookingDetails };
+export type { BookingDetails, BookingPreset };
 
 type BookingWizardProps = {
   clinic: ClinicId;
   branchId: number | null;
   book: (request: AppointmentRequest) => Promise<CreatedAppointment>;
   onDone: () => void;
+  preset?: BookingPreset | null;
   details?: BookingDetails;
   intro?: ReactNode;
   onExit?: () => void;
 };
 
-export function BookingWizard({ clinic, branchId, book, onDone, details, intro, onExit }: BookingWizardProps) {
+export function BookingWizard({ clinic, branchId, book, onDone, preset, details, intro, onExit }: BookingWizardProps) {
   const { t, i18n } = useTranslation();
   const [step, setStep] = useState<Step>("service");
   const [service, setService] = useState<BookingService | null>(null);
@@ -47,6 +48,7 @@ export function BookingWizard({ clinic, branchId, book, onDone, details, intro, 
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedAppointment | null>(null);
   const [filter, setFilter] = useState(NO_FILTER);
+  const [pending, setPending] = useState(preset ?? null);
   const topRef = useRef<HTMLDivElement>(null);
   const steps: Step[] = ["service", "doctor", "time", ...(details ? ["details" as const] : []), "confirm"];
   const index = steps.indexOf(step);
@@ -67,6 +69,22 @@ export function BookingWizard({ clinic, branchId, book, onDone, details, intro, 
   const current =
     availability.data && staff && availability.data.master_id === staff.id ? availability.data : undefined;
   const selectedDate = date ?? current?.date ?? null;
+
+  useEffect(() => {
+    if (!pending) return;
+    if (!branchId || services.error || doctors.error) {
+      setPending(null);
+    } else if (!service) {
+      const known = services.data?.services.find((item) => item.id === pending.serviceId);
+      if (known) setService(known);
+      else if (services.data) setPending(null);
+    } else if (doctors.data) {
+      const known = doctors.data.find((item) => item.id === pending.staffId);
+      if (known) setStaff(known);
+      setStep(known ? "time" : "doctor");
+      setPending(null);
+    }
+  }, [pending, branchId, service, services.data, services.error, doctors.data, doctors.error]);
 
   function go(next: Step) {
     setSubmitError(null);
@@ -162,6 +180,8 @@ export function BookingWizard({ clinic, branchId, book, onDone, details, intro, 
       />
     );
   }
+
+  if (pending) return <LoadingList rows={3} height={84} />;
 
   const titles: Record<Step, string> = {
     service: t("booking.chooseService"),

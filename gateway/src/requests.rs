@@ -382,6 +382,18 @@ pub fn save(
     }))
 }
 
+pub fn reschedule(state: &AppState, b: &Booking<'_>, checked: &CheckedBooking, id: u64) -> AppResult<Value> {
+    if !state
+        .store
+        .move_request(b.clinic, id, checked.day, checked.from, checked.to)?
+    {
+        return Err(AppError::Conflict("slot_taken"));
+    }
+    Ok(
+        json!({ "id": id, "day": b.day, "time_from": hm(checked.from), "time_to": hm(checked.to), "master_id": b.master_id, "request": true }),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

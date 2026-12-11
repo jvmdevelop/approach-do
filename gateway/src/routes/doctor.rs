@@ -124,13 +124,29 @@ async fn find_patient(state: &AppState, clinic: &str, id: u64) -> AppResult<Valu
     found.ok_or(AppError::NotFound)
 }
 
+fn mask_iin(iin: &str) -> String {
+    let digits: Vec<char> = iin.chars().collect();
+    if digits.len() != 12 {
+        return String::new();
+    }
+    let shown = |range: std::ops::Range<usize>| digits[range].iter().collect::<String>();
+    format!("{}••••••••{}", shown(0..2), shown(10..12))
+}
+
+fn patient_card(patient: &Value) -> Value {
+    json!({
+        "id": patient["id"], "branch_id": patient["branch_id"], "fio": patient["fio"], "dob": patient["dob"], "sex": patient["sex"],
+        "phone": patient["phone"], "iin": patient["iin"].as_str().map(mask_iin), "online_access": patient["online_access"],
+    })
+}
+
 async fn doctor_patient(
     State(state): State<AppState>,
     current: CurrentUser,
     Path(id): Path<u64>,
 ) -> AppResult<Json<Value>> {
     let clinic = authorize_patient(&state, &current, id).await?;
-    Ok(Json(find_patient(&state, &clinic, id).await?))
+    Ok(Json(patient_card(&find_patient(&state, &clinic, id).await?)))
 }
 
 async fn issue_password(

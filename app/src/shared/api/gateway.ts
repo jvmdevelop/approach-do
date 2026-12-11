@@ -68,6 +68,8 @@ export const api = {
   checks: () => request<PaymentCheck[]>("GET", "/api/me/checks"),
   book: (body: AppointmentRequest) => request<CreatedAppointment>("POST", "/api/me/appointments", body),
   confirm: (id: number) => request<{ ok: boolean }>("POST", `/api/me/appointments/${id}/confirm`),
+  move: (id: number, day: string, timeFrom: string) =>
+    request<{ id: number }>("POST", `/api/me/appointments/${id}/move`, { day, time_from: timeFrom }),
   wait: (id: number) => request<{ ok: boolean }>("POST", `/api/me/appointments/${id}/wait`),
   stopWaiting: (id: number) => request<{ ok: boolean }>("DELETE", `/api/me/appointments/${id}/wait`),
   offers: () => request<Offer[]>("GET", "/api/me/offers"),

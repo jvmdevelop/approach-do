@@ -20,7 +20,9 @@ import {
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
+import EditCalendarOutlinedIcon from "@mui/icons-material/EditCalendarOutlined";
 import EventBusyOutlinedIcon from "@mui/icons-material/EventBusyOutlined";
+import ReplayRoundedIcon from "@mui/icons-material/ReplayRounded";
 import HistoryToggleOffRoundedIcon from "@mui/icons-material/HistoryToggleOffRounded";
 import MoreHorizRoundedIcon from "@mui/icons-material/MoreHorizRounded";
 import { useTranslation } from "react-i18next";
@@ -41,13 +43,29 @@ import { invalidate, useResource } from "../../../shared/lib/useResource";
 import { ErrorState, LoadingList, SectionTitle, errorText } from "../../../shared/ui/states";
 import { useActiveSession } from "../../../entities/session/model/session";
 import { useServiceNames, useStaffNames } from "../../../entities/clinic/model/directory";
+import type { BookingPreset } from "../../../features/booking/ui/BookingWizard";
+import { MoveVisit } from "../../../features/reschedule/ui/MoveVisit";
 import { useOffers } from "../../../features/waitlist/model/useOffers";
 import { OfferCard } from "../../../features/waitlist/ui/OfferCard";
 import { VisitCard, VisitStatus, visitTotal } from "../../../entities/visit/ui/VisitCard";
 
 const CONFIRM_WINDOW = 3 * 86400;
+const GLASS = { color: "#fff", minHeight: 44, lineHeight: 1.2, bgcolor: "rgba(255,255,255,.14)" };
 
-export function VisitsPage({ onBook }: { onBook: () => void }) {
+type VisitsPageProps = { onBook: () => void; onBookAgain: (preset: BookingPreset) => void };
+
+function canMove(record: JournalRecord) {
+  return (
+    absoluteTime(record.day, record.timefrom) > Date.now() / 1000 && record.details.some((d) => d.detail_status === 1)
+  );
+}
+
+function presetOf(record: JournalRecord): BookingPreset | null {
+  const detail = record.details.find((d) => d.detail_status === 1) ?? record.details[0];
+  return detail ? { serviceId: detail.service_id, staffId: record.master_id } : null;
+}
+
+export function VisitsPage({ onBook, onBookAgain }: VisitsPageProps) {
   const { t, i18n } = useTranslation();
   const { session } = useActiveSession();
   const clinic = session.clinic.id;
@@ -59,6 +77,7 @@ export function VisitsPage({ onBook }: { onBook: () => void }) {
   const services = useServiceNames(clinic, session.branchId);
   const staff = useStaffNames(clinic);
   const [toCancel, setToCancel] = useState<JournalRecord | null>(null);
+  const [toMove, setToMove] = useState<JournalRecord | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -70,6 +89,15 @@ export function VisitsPage({ onBook }: { onBook: () => void }) {
       .join(", ") || t("common.doctor");
   const doctor = (r: JournalRecord) => staff.get(r.master_id) ?? "";
   const visitActions = (r: JournalRecord) => [
+    ...(canMove(r)
+      ? [
+          {
+            label: t("visits.move"),
+            icon: <EditCalendarOutlinedIcon fontSize="small" />,
+            onClick: () => setToMove(r),
+          },
+        ]
+      : []),
     {
       label: t(r.waiting ? "waitlist.stop" : "waitlist.start"),
       icon: <HistoryToggleOffRoundedIcon fontSize="small" />,
@@ -213,6 +241,7 @@ export function VisitsPage({ onBook }: { onBook: () => void }) {
           title={title(next)}
           doctor={doctor(next)}
           onCancel={() => setToCancel(next)}
+          onMove={canMove(next) ? () => setToMove(next) : undefined}
           onConfirm={() => confirmVisit(next)}
           onToggleWaiting={() => toggleWaiting(next)}
         />
@@ -278,18 +307,48 @@ export function VisitsPage({ onBook }: { onBook: () => void }) {
         <>
           <SectionTitle>{t("visits.past")}</SectionTitle>
           <Stack spacing={1.25}>
-            {past.map((r) => (
-              <VisitCard
-                key={r.id}
-                record={r}
-                title={title(r)}
-                meta={`${formatTime(absoluteTime(r.day, r.timefrom), i18n.language)} · ${shortName(doctor(r))}`}
-              />
-            ))}
+            {past.map((r) => {
+              const preset = presetOf(r);
+              return (
+                <VisitCard
+                  key={r.id}
+                  record={r}
+                  title={title(r)}
+                  meta={`${formatTime(absoluteTime(r.day, r.timefrom), i18n.language)} · ${shortName(doctor(r))}`}
+                  footer={
+                    preset && (
+                      <Box sx={{ px: 1, pb: 1 }}>
+                        <Button
+                          fullWidth
+                          startIcon={<ReplayRoundedIcon />}
+                          onClick={() => onBookAgain(preset)}
+                          sx={{ minHeight: 44, bgcolor: "action.hover" }}
+                        >
+                          {t("visits.again")}
+                        </Button>
+                      </Box>
+                    )
+                  }
+                />
+              );
+            })}
           </Stack>
         </>
       )}
 
+      {toMove && (
+        <MoveVisit
+          clinic={clinic}
+          record={toMove}
+          title={title(toMove)}
+          doctor={doctor(toMove)}
+          onClose={() => setToMove(null)}
+          onMoved={() => {
+            setToMove(null);
+            refresh(t("visits.moved"));
+          }}
+        />
+      )}
       <Dialog open={Boolean(toCancel)} onClose={() => !cancelling && setToCancel(null)} fullWidth maxWidth="xs">
         <DialogTitle sx={{ fontWeight: 700 }}>{t("visits.cancelTitle")}</DialogTitle>
         <DialogContent>
@@ -332,6 +391,7 @@ function NextVisit({
   title,
   doctor,
   onCancel,
+  onMove,
   onConfirm,
   onToggleWaiting,
 }: {
@@ -339,6 +399,7 @@ function NextVisit({
   title: string;
   doctor: string;
   onCancel: () => void;
+  onMove?: () => void;
   onConfirm: () => Promise<void>;
   onToggleWaiting: () => Promise<void>;
 }) {
@@ -461,28 +522,29 @@ function NextVisit({
         </Stack>
       )}
       {from > Date.now() / 1000 && (
-        <Stack
-          direction="row"
-          spacing={1}
-          sx={{ mt: 1.5, alignItems: "center", justifyContent: "space-between", position: "relative" }}
-        >
-          <Box sx={{ minWidth: 0 }}>
-            {record.waiting && (
-              <>
-                <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{t("waitlist.waiting")}</Typography>
-                <Typography sx={{ fontSize: 12, opacity: 0.85 }}>{t("waitlist.waitingHint")}</Typography>
-              </>
+        <Box sx={{ mt: 1.5, position: "relative" }}>
+          {record.waiting && (
+            <Box sx={{ mb: 1 }}>
+              <Typography sx={{ fontSize: 14, fontWeight: 600 }}>{t("waitlist.waiting")}</Typography>
+              <Typography sx={{ fontSize: 12, opacity: 0.85 }}>{t("waitlist.waitingHint")}</Typography>
+            </Box>
+          )}
+          <Stack direction="row" spacing={1}>
+            {onMove && (
+              <Button fullWidth startIcon={<EditCalendarOutlinedIcon />} onClick={onMove} sx={GLASS}>
+                {t("visits.move")}
+              </Button>
             )}
-          </Box>
-          <Button
-            size="small"
-            startIcon={<HistoryToggleOffRoundedIcon />}
-            onClick={() => void onToggleWaiting()}
-            sx={{ color: "#fff", flex: "none", minHeight: 40, bgcolor: "rgba(255,255,255,.14)" }}
-          >
-            {t(record.waiting ? "waitlist.stop" : "waitlist.start")}
-          </Button>
-        </Stack>
+            <Button
+              fullWidth
+              startIcon={<HistoryToggleOffRoundedIcon />}
+              onClick={() => void onToggleWaiting()}
+              sx={GLASS}
+            >
+              {t(record.waiting ? "waitlist.stop" : "waitlist.start")}
+            </Button>
+          </Stack>
+        </Box>
       )}
       <Menu
         anchorEl={anchor}

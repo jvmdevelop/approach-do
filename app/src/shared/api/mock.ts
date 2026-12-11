@@ -590,6 +590,17 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
       record.confirmed = true;
       return ok({ ok: true });
     }
+    const move = path.match(/^\/api\/me\/appointments\/(\d+)\/move$/);
+    if (move && method === "POST") {
+      const record = clinic.journal.find((r) => r.id === Number(move[1]) && r.patient_id === me);
+      if (!record) return fail(404, "not_found");
+      const day = parseDay(String(input.day));
+      const duration = record.timeto - record.timefrom;
+      const slot = workingSlots(clinic, record.master_id, day, duration).find((s) => s.from_time === input.time_from);
+      if (!slot) return fail(409, "slot_taken");
+      Object.assign(record, { day, timefrom: slot.from, timeto: slot.to, confirmed: false });
+      return ok({ id: record.id });
+    }
     if (path === "/api/me/offers") return ok([]);
     const wait = path.match(/^\/api\/me\/appointments\/(\d+)\/wait$/);
     if (wait) {

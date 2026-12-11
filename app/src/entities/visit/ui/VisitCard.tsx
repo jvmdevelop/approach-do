@@ -78,6 +78,7 @@ type VisitCardProps = {
   meta?: string;
   lead?: "date" | "time";
   actions?: VisitAction[];
+  footer?: ReactNode;
   onClick?: () => void;
 };
 
@@ -92,7 +93,7 @@ function dayOfMonth(ts: number) {
   return new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Almaty", day: "numeric" }).format(ts * 1000);
 }
 
-export function VisitCard({ record, title, meta, lead = "date", actions, onClick }: VisitCardProps) {
+export function VisitCard({ record, title, meta, lead = "date", actions, footer, onClick }: VisitCardProps) {
   const { i18n } = useTranslation();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const cancelled = record.rec_status === 0;
@@ -161,6 +162,7 @@ export function VisitCard({ record, title, meta, lead = "date", actions, onClick
   return (
     <Card>
       {onClick ? <CardActionArea onClick={onClick}>{content}</CardActionArea> : content}
+      {footer}
       {actions && (
         <Menu
           anchorEl={anchor}

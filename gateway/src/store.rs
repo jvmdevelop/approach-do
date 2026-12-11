@@ -318,6 +318,17 @@ impl Store {
         Ok(changed > 0)
     }
 
+    pub fn move_request(&self, clinic: &str, id: u64, day: i64, timefrom: i64, timeto: i64) -> rusqlite::Result<bool> {
+        let db = self.db.lock().expect("db lock");
+        let changed = db.execute(
+            "UPDATE requests SET day = ?3, timefrom = ?4, timeto = ?5 WHERE clinic = ?1 AND id = ?2 AND rec_status = 1
+             AND NOT EXISTS (SELECT 1 FROM requests other WHERE other.clinic = ?1 AND other.id <> ?2 AND other.master_id = requests.master_id
+                             AND other.day = ?3 AND other.rec_status = 1 AND other.timefrom < ?5 AND other.timeto > ?4)",
+            params![clinic, id.saturating_sub(LOCAL_ID_BASE) as i64, day, timefrom, timeto],
+        )?;
+        Ok(changed > 0)
+    }
+
     pub fn insert_patient(&self, p: NewPatient<'_>) -> rusqlite::Result<Option<u64>> {
         let db = self.db.lock().expect("db lock");
         let changed = db.execute(

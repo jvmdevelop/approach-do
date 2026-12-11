@@ -5,7 +5,7 @@ import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import AccountBalanceWalletOutlinedIcon from "@mui/icons-material/AccountBalanceWalletOutlined";
 import { useTranslation } from "react-i18next";
 import { AppShell, type Tab } from "../../../widgets/app-shell/AppShell";
-import { BookingWizard } from "../../../features/booking/ui/BookingWizard";
+import { BookingWizard, type BookingPreset } from "../../../features/booking/ui/BookingWizard";
 import { api } from "../../../shared/api/gateway";
 import { useActiveSession } from "../../../entities/session/model/session";
 import { VisitsPage } from "./VisitsPage";
@@ -18,6 +18,7 @@ export function PatientApp() {
   const { t } = useTranslation();
   const { session } = useActiveSession();
   const [tab, setTab] = useState<PatientTab>("visits");
+  const [preset, setPreset] = useState<BookingPreset | null>(null);
   const tabs: Tab<PatientTab>[] = [
     { key: "visits", label: t("nav.visits"), icon: <EventNoteOutlinedIcon /> },
     { key: "book", label: t("nav.book"), icon: <AddCircleOutlineRoundedIcon /> },
@@ -25,14 +26,20 @@ export function PatientApp() {
     { key: "payments", label: t("nav.payments"), icon: <AccountBalanceWalletOutlinedIcon /> },
   ];
 
+  function book(next: BookingPreset | null) {
+    setPreset(next);
+    setTab("book");
+  }
+
   return (
-    <AppShell tabs={tabs} active={tab} onChange={setTab}>
-      {tab === "visits" && <VisitsPage onBook={() => setTab("book")} />}
+    <AppShell tabs={tabs} active={tab} onChange={(next) => (next === "book" ? book(null) : setTab(next))}>
+      {tab === "visits" && <VisitsPage onBook={() => book(null)} onBookAgain={book} />}
       {tab === "book" && (
         <BookingWizard
           clinic={session.clinic.id}
           branchId={session.branchId}
           book={api.book}
+          preset={preset}
           onDone={() => setTab("visits")}
         />
       )}

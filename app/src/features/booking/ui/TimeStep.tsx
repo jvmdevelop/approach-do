@@ -15,7 +15,7 @@ type TimeStepProps = {
   slot: Slot | null;
   onDate: (date: string) => void;
   onSlot: (date: string | null, slot: Slot) => void;
-  onOtherDoctor: () => void;
+  onOtherDoctor?: () => void;
 };
 
 export function TimeStep({ availability, current, date, slot, onDate, onSlot, onOtherDoctor }: TimeStepProps) {
@@ -30,9 +30,11 @@ export function TimeStep({ availability, current, date, slot, onDate, onSlot, on
       <EmptyState
         text={t("booking.noDates")}
         action={
-          <Button size="small" variant="outlined" onClick={onOtherDoctor}>
-            {t("booking.otherDoctor")}
-          </Button>
+          onOtherDoctor && (
+            <Button size="small" variant="outlined" onClick={onOtherDoctor}>
+              {t("booking.otherDoctor")}
+            </Button>
+          )
         }
       />
     );

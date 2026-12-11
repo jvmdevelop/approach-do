@@ -31,6 +31,7 @@ impl Visit {
         let service_ids: Vec<String> = record["details"]
             .as_array()?
             .iter()
+            .filter(|detail| detail["detail_status"].as_i64().is_none_or(|status| status == 1))
             .filter_map(|detail| detail["service_id"].as_u64())
             .map(|id| id.to_string())
             .collect();
@@ -99,12 +100,33 @@ impl VisitBody {
         }
     }
 
-    pub(super) fn close_opening(&self, state: &AppState, clinic: &str) -> AppResult<()> {
+    pub(super) fn rescheduled(visit: &Visit, day: String, time_from: String) -> Self {
+        Self {
+            branch_id: visit.branch_id,
+            master_id: visit.master_id,
+            service_ids: visit.service_ids.clone(),
+            day,
+            time_from,
+        }
+    }
+
+    fn seconds(&self) -> i64 {
         let number = |range: std::ops::Range<usize>| self.time_from[range].parse::<i64>().unwrap_or(0);
-        let from = number(0..2) * 3600 + number(3..5) * 60;
+        number(0..2) * 3600 + number(3..5) * 60
+    }
+
+    pub(super) fn starts(&self) -> i64 {
+        almaty_midnight(&self.day) + self.seconds()
+    }
+
+    pub(super) fn change(&self) -> Value {
+        json!({ "day": self.day, "time_from": self.time_from, "master_id": self.master_id, "service_ids": self.service_ids })
+    }
+
+    pub(super) fn close_opening(&self, state: &AppState, clinic: &str) -> AppResult<()> {
         state
             .store
-            .close_opening(clinic, self.master_id, almaty_midnight(&self.day), from)?;
+            .close_opening(clinic, self.master_id, almaty_midnight(&self.day), self.seconds())?;
         Ok(())
     }
 

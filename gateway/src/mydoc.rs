@@ -136,6 +136,10 @@ impl MyDocClient {
         self.send(Method::POST, path, &Query::new(), Some(body)).await
     }
 
+    pub async fn patch(&self, path: &str, body: Value) -> Result<Value, ApiError> {
+        self.send(Method::PATCH, path, &Query::new(), Some(body)).await
+    }
+
     pub async fn delete(&self, path: &str, query: &Query) -> Result<Value, ApiError> {
         self.send(Method::DELETE, path, query, None).await
     }

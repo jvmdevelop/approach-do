@@ -111,6 +111,8 @@ struct Saved {
     patients: Vec<Value>,
     records: Vec<Value>,
     cancelled: Vec<u64>,
+    #[serde(default)]
+    moved: HashMap<u64, (i64, i64, i64)>,
 }
 
 struct Demo {
@@ -186,6 +188,9 @@ async fn handle(
         ("POST", None) if path == "appointments" => serde_json::from_slice(&body)
             .map_err(|_| "Неверный запрос")
             .and_then(|body| demo.book(&body)),
+        ("PATCH", Some(("appointments", id))) => serde_json::from_slice(&body)
+            .map_err(|_| "Неверный запрос")
+            .and_then(|body| demo.reschedule(id.parse().unwrap_or(0), &body)),
         ("DELETE", Some(("appointments", id))) => demo.cancel(id.parse().unwrap_or(0), &q),
         _ => Err("Ресурс не найден"),
     };
@@ -219,6 +224,12 @@ fn chosen(ids: &str) -> Vec<&'static Service> {
         .collect()
 }
 
+fn set_time(record: &mut Value, (day, from, to): (i64, i64, i64)) {
+    record["day"] = json!(day);
+    record["timefrom"] = json!(from);
+    record["timeto"] = json!(to);
+}
+
 fn seed_records() -> Vec<Value> {
     let day = today();
     let record = |id: u64, patient: u64, service: &Service, day: i64, from: i64, status: u8| {
@@ -247,7 +258,11 @@ impl Demo {
         let mut records = seed_records();
         records.extend(saved.records.iter().cloned());
         for record in &mut records {
-            if saved.cancelled.contains(&record["id"].as_u64().unwrap_or(0)) {
+            let id = record["id"].as_u64().unwrap_or(0);
+            if let Some(time) = saved.moved.get(&id) {
+                set_time(record, *time);
+            }
+            if saved.cancelled.contains(&id) {
                 record["rec_status"] = json!(0);
             }
         }
@@ -460,6 +475,41 @@ impl Demo {
                 "id": id, "day": date, "time_from": hm(from), "time_to": hm(to), "master_id": doctor, "patient_id": patient, "is_new_patient": known.is_none(),
                 "total_cost": services.iter().map(|s| s.cost).sum::<i64>(), "duration": duration,
             }))
+        })
+    }
+
+    fn reschedule(&self, id: u64, body: &Value) -> Reply {
+        let (Some(doctor), Some(ids), Some(date), Some(time)) = (
+            body["master_id"].as_u64(),
+            body["service_ids"].as_str(),
+            body["day"].as_str(),
+            body["time_from"].as_str(),
+        ) else {
+            return Err("Неверный запрос");
+        };
+        let mut records = self.records();
+        if !records
+            .iter()
+            .any(|r| r["id"] == json!(id) && r["rec_status"] == json!(1))
+        {
+            return Err("Запись не найдена");
+        }
+        records.retain(|r| r["id"] != json!(id));
+        let day = almaty_midnight(date);
+        let duration: i64 = chosen(ids).iter().map(|s| s.duration).sum();
+        let (from, to) = self
+            .free(&records, doctor, day, duration)
+            .into_iter()
+            .find(|(from, _)| hm(*from) == time)
+            .ok_or("Выбранное время уже занято")?;
+        self.update(|saved| {
+            match saved.records.iter_mut().find(|r| r["id"] == json!(id)) {
+                Some(record) => set_time(record, (day, from, to)),
+                None => {
+                    saved.moved.insert(id, (day, from, to));
+                }
+            }
+            Ok(json!({ "id": id, "day": date, "time_from": hm(from), "time_to": hm(to), "master_id": doctor, "duration": duration }))
         })
     }
 

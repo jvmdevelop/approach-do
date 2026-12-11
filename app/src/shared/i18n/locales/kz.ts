@@ -66,6 +66,7 @@ export const kz: Messages = {
     continue: "Кабинетке өту",
   },
   errors: {
+    visit_closed: "Бұл қабылдау өтіп кеткен немесе тоқтатылған",
     slot_taken: "Бұл уақыт бос емес. Басқа уақытты таңдаңыз",
     invalid_credentials: "Телефон, логин немесе құпиясөз қате",
     too_many_attempts: "Әрекет тым көп. 5 минуттан кейін қайталаңыз",
@@ -129,6 +130,13 @@ export const kz: Messages = {
     moved: "Жазылу ауыстырылды",
   },
   visits: {
+    move: "Ауыстыру",
+    moveTitle: "Жазылуды ауыстыру",
+    moveFrom: "Қазіргі уақыт",
+    moveTo: "Жаңа уақыт",
+    moveConfirm: "Жазылуды ауыстыру",
+    moved: "Жазылу ауыстырылды",
+    again: "Қайта жазылу",
     confirm: "Келемін",
     decline: "Келе алмаймын",
     confirmed: "Сіз қабылдауды растадыңыз",

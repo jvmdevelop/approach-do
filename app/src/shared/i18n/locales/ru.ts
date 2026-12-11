@@ -64,6 +64,7 @@ export const ru = {
     continue: "Перейти в кабинет",
   },
   errors: {
+    visit_closed: "Этот визит уже прошёл или отменён",
     slot_taken: "Это время уже занято. Выберите другое",
     invalid_credentials: "Неверный телефон, логин или пароль",
     too_many_attempts: "Слишком много попыток. Попробуйте через 5 минут",
@@ -127,6 +128,13 @@ export const ru = {
     moved: "Запись перенесена",
   },
   visits: {
+    move: "Перенести",
+    moveTitle: "Перенос записи",
+    moveFrom: "Сейчас",
+    moveTo: "Новое время",
+    moveConfirm: "Перенести запись",
+    moved: "Запись перенесена",
+    again: "Записаться снова",
     confirm: "Приду",
     decline: "Не смогу",
     confirmed: "Вы подтвердили визит",

@@ -70,7 +70,7 @@ async fn fake_journal(State(fake): State<Arc<Fake>>, Query(q): Query<HashMap<Str
 async fn fake_patients(State(fake): State<Arc<Fake>>, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
     fake.hit("patients");
     let all = vec![
-        json!({ "id": MY_PATIENT, "branch_id": 1, "fio": "Сейткали Айгерим", "phone": "+7 701 111 22 33", "iin": "920411400121", "online_access": 1 }),
+        json!({ "id": MY_PATIENT, "branch_id": 1, "fio": "Сейткали Айгерим", "phone": "+7 701 111 22 33", "passport": "N12345678", "iin": "920411400121", "online_access": 1 }),
         json!({ "id": OTHER_PATIENT, "branch_id": 1, "fio": "Петров Артём", "phone": "+7 702 444 55 66", "iin": "850930300459", "online_access": 1 }),
     ];
     let rows: Vec<Value> = all
@@ -253,6 +253,8 @@ async fn doctor_sees_only_own_patients() {
     let (status, patient) = h.get(&token, &format!("/api/doctor/patients/{MY_PATIENT}")).await;
     assert_eq!(status, 200);
     assert_eq!(patient["fio"], json!("Сейткали Айгерим"));
+    assert_eq!(patient["iin"], json!("92••••••••21"));
+    assert_eq!(patient.get("passport"), None);
     assert_eq!(
         h.get(&token, &format!("/api/doctor/patients/{OTHER_PATIENT}")).await.0,
         403
@@ -819,7 +821,19 @@ async fn freed_time_is_offered_to_the_waiting_patient() {
         .filter(|v| v["rec_status"] == json!(1))
         .collect();
     assert_eq!((active.len(), &active[0]["id"]), (1, &moved["id"]));
+    let path = format!("/api/me/appointments/{}/move", moved["id"]);
+    let target = json!({ "day": day, "time_from": time(4) });
+    assert_eq!(send(Method::POST, &path, &first, target.clone()).await.0, 404);
+    assert_eq!(send(Method::POST, &path, &second, target).await.0, 200);
     let (_, free) = h.get("", &slots_url).await;
+    let is_free = |from: String| {
+        free["slots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["from_time"] == json!(from))
+    };
+    assert!(is_free(time(0)) && !is_free(time(4)));
     assert!(
         free["slots"]
             .as_array()
@@ -827,4 +841,72 @@ async fn freed_time_is_offered_to_the_waiting_patient() {
             .iter()
             .any(|s| s["from_time"] == json!(time(2)))
     );
+}
+
+#[tokio::test]
+async fn patient_moves_own_visit_in_the_clinic_system() {
+    use mydoc_gateway::{demo, requests};
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::in_memory().unwrap();
+    demo::seed_users(&store).unwrap();
+    let (clinic, client) = demo::start("Тест", dir.path().join("demo.json")).await.unwrap();
+    let clinics = Clinics::from_clients(vec![(clinic, client)]);
+    let base = spawn(app(AppState::new(clinics, store, None), &[])).await;
+    let http = reqwest::Client::new();
+    let send = async |method: reqwest::Method, path: &str, token: &str, body: Value| {
+        let request = http.request(method, format!("{base}{path}")).bearer_auth(token);
+        let response = request.json(&body).send().await.unwrap();
+        (response.status().as_u16(), response.json::<Value>().await.unwrap())
+    };
+    use reqwest::Method;
+    let login = json!({ "clinic": "demo", "role": "patient", "login": "77010000001", "password": demo::PASSWORD });
+    let (_, account) = send(Method::POST, "/api/auth/login", "", login).await;
+    let token = account["token"].as_str().unwrap();
+    let find = async |id: &Value| {
+        let (_, visits) = send(Method::GET, "/api/me/visits", token, json!(null)).await;
+        let visits = visits.as_array().unwrap().clone();
+        visits.into_iter().find(|v| &v["id"] == id).unwrap()
+    };
+    let slots = async |date: &str| {
+        let path = format!("/api/public/demo/booking/slots?branch_id=1&service_ids=1001&staff_id=2001&date={date}");
+        send(Method::GET, &path, "", json!(null)).await.1
+    };
+    let first = slots("").await;
+    let days = first["available_dates"].as_array().unwrap();
+    let (day, other) = (
+        days[days.len() - 2].as_str().unwrap(),
+        days[days.len() - 1].as_str().unwrap(),
+    );
+    let visit = json!({ "branch_id": 1, "master_id": 2001, "service_ids": "1001", "day": day, "time_from": "10:00" });
+    let (status, booked) = send(Method::POST, "/api/me/appointments", token, visit).await;
+    assert_eq!(status, 200, "{booked}");
+    let path = format!("/api/me/appointments/{}/move", booked["id"]);
+    let to = |day: &str, time: &str| json!({ "day": day, "time_from": time });
+
+    assert_eq!(send(Method::POST, &path, "", to(other, "11:00")).await.0, 401);
+    assert_eq!(send(Method::POST, &path, token, to(day, "10:00")).await.0, 400);
+    assert_eq!(send(Method::POST, &path, token, to("2020-01-01", "10:00")).await.0, 400);
+    assert_eq!(send(Method::POST, &path, token, to(day, "03:00")).await.0, 422);
+    let stranger = "/api/me/appointments/4004/move";
+    assert_eq!(send(Method::POST, stranger, token, to(other, "11:00")).await.0, 404);
+
+    let (status, moved) = send(Method::POST, &path, token, to(other, "11:00")).await;
+    assert_eq!((status, &moved["id"]), (200, &booked["id"]), "{moved}");
+    let record = find(&booked["id"]).await;
+    assert_eq!(record["day"], json!(requests::almaty_midnight(other)));
+    assert_eq!(record["timefrom"], json!(11 * 3600));
+    let has = |slots: &Value, time: &str| {
+        slots["slots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["from_time"] == json!(time))
+    };
+    assert!(has(&slots(day).await, "10:00") && !has(&slots(other).await, "11:00"));
+    let again = json!({ "branch_id": 1, "master_id": 2001, "service_ids": "1001", "day": day, "time_from": "10:00" });
+    assert_eq!(send(Method::POST, "/api/me/appointments", token, again).await.0, 200);
+
+    let cancel = format!("/api/me/appointments/{}", booked["id"]);
+    assert_eq!(send(Method::DELETE, &cancel, token, json!(null)).await.0, 200);
+    assert_eq!(send(Method::POST, &path, token, to(day, "12:00")).await.0, 409);
 }

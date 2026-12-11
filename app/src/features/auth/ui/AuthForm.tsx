@@ -141,7 +141,7 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
             value={identifier}
             onChange={(event) => setIdentifier(formatPhoneInput(event.target.value))}
             error={Boolean(identifierError)}
-            helperText={identifierError || " "}
+            helperText={identifierError}
           />
         ) : (
           <TextField
@@ -154,11 +154,11 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
             value={identifier}
             onChange={(event) => setIdentifier(event.target.value)}
             error={Boolean(identifierError)}
-            helperText={identifierError || " "}
+            helperText={identifierError}
           />
         )}
         <PasswordField value={password} onChange={setPassword} error={passwordError} />
-        <Box sx={{ mt: "0 !important", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <Box sx={{ mt: "8px !important", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <FormControlLabel
             sx={{ mr: 0 }}
             control={
