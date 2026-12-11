@@ -3,8 +3,6 @@ import {
   AppBar,
   alpha,
   Avatar,
-  BottomNavigation,
-  BottomNavigationAction,
   Box,
   ButtonBase,
   Chip,
@@ -13,7 +11,6 @@ import {
   ListItemIcon,
   Menu,
   MenuItem,
-  Paper,
   Toolbar,
   Typography,
 } from "@mui/material";
@@ -28,6 +25,7 @@ import { refreshAll } from "../../shared/lib/useResource";
 import { isDemoMode } from "../../shared/api/transport";
 import { useActiveSession } from "../../entities/session/model/session";
 import { useBranches } from "../../entities/clinic/model/directory";
+import { IslandTabs } from "./IslandTabs";
 import { NotificationBell } from "../../features/notifications/ui/NotificationBell";
 import { SettingsSheet } from "../../features/settings/ui/SettingsSheet";
 
@@ -190,45 +188,22 @@ export function AppShell<K extends string>({ tabs, active, onChange, children }:
           mx: "auto",
           px: 2,
           pt: 2,
-          pb: "calc(88px + env(safe-area-inset-bottom))",
+          pb: "calc(104px + env(safe-area-inset-bottom))",
         }}
       >
-        {children}
-      </Box>
-
-      {tabs.length > 1 && (
-        <Paper
-          elevation={0}
-          square
+        <Box
+          key={active}
           sx={{
-            position: "fixed",
-            left: 0,
-            right: 0,
-            bottom: 0,
-            borderTop: 1,
-            borderColor: "divider",
-            bgcolor: "background.paper",
-            pb: "env(safe-area-inset-bottom)",
-            zIndex: 10,
+            "@keyframes page-in": { from: { opacity: 0 }, to: { opacity: 1 } },
+            animation: "page-in 180ms ease-out",
+            "@media (prefers-reduced-motion: reduce)": { animation: "none" },
           }}
         >
-          <BottomNavigation
-            showLabels
-            value={active}
-            onChange={(_, value: K) => onChange(value)}
-            sx={{
-              maxWidth: 640,
-              mx: "auto",
-              height: 64,
-              "& .MuiBottomNavigationAction-label": { fontSize: 12, fontWeight: 600, mt: 0.25 },
-            }}
-          >
-            {tabs.map((tab) => (
-              <BottomNavigationAction key={tab.key} value={tab.key} label={tab.label} icon={tab.icon} />
-            ))}
-          </BottomNavigation>
-        </Paper>
-      )}
+          {children}
+        </Box>
+      </Box>
+
+      {tabs.length > 1 && <IslandTabs tabs={tabs} active={active} onChange={onChange} />}
     </Box>
   );
 }

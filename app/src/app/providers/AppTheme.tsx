@@ -1,6 +1,6 @@
 import "@fontsource-variable/inter";
 import { createContext, useContext, useEffect, useMemo, useState, type PropsWithChildren } from "react";
-import { CssBaseline, ThemeProvider, alpha, createTheme, useMediaQuery, type PaletteMode } from "@mui/material";
+import { CssBaseline, ThemeProvider, createTheme, useMediaQuery, type PaletteMode } from "@mui/material";
 
 export type ThemePreference = "system" | "light" | "dark";
 
@@ -107,27 +107,6 @@ function createAppTheme(mode: PaletteMode) {
       },
       MuiAlert: { styleOverrides: { root: { borderRadius: 12 } } },
       MuiSkeleton: { styleOverrides: { rounded: { borderRadius: 16 } } },
-      MuiBottomNavigation: { styleOverrides: { root: { background: "transparent" } } },
-      MuiBottomNavigationAction: {
-        styleOverrides: {
-          root: {
-            minWidth: 0,
-            color: c.muted,
-            gap: 2,
-            paddingTop: 8,
-            "& .MuiSvgIcon-root": {
-              width: 56,
-              height: 30,
-              padding: "4px 16px",
-              borderRadius: 15,
-              transition: "background .2s",
-            },
-            "&.Mui-selected": { color: c.primary },
-            "&.Mui-selected .MuiSvgIcon-root": { background: alpha(c.primary, mode === "dark" ? 0.2 : 0.12) },
-          },
-          label: { fontSize: 11.5, fontWeight: 600, "&.Mui-selected": { fontSize: 11.5 } },
-        },
-      },
     },
   });
 }
