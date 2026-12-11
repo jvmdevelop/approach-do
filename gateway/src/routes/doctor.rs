@@ -11,6 +11,7 @@ use super::{
     auth::{new_password, throttle_key},
     extend, first,
     input::is_date,
+    only_published,
     visits::mark_confirmed,
 };
 use crate::{
@@ -200,6 +201,7 @@ async fn doctor_patient_seeings(
             )
             .await?
     };
+    only_published(&mut seeings);
     extend(&mut seeings, state.store.protocols(&clinic, id)?);
     Ok(Json(seeings))
 }

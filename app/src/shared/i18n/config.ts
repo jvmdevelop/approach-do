@@ -1,5 +1,6 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
+import { deviceLanguage } from "../lib/nativeShell";
 import { en } from "./locales/en";
 import { kz } from "./locales/kz";
 import { ru } from "./locales/ru";
@@ -20,7 +21,7 @@ function isLanguage(value: unknown): value is Language {
 }
 
 export function systemLanguage(): Language {
-  const browserLanguage = navigator.language.toLowerCase();
+  const browserLanguage = deviceLanguage.toLowerCase();
   if (browserLanguage.startsWith("kk") || browserLanguage.startsWith("kz")) return "kz";
   if (browserLanguage.startsWith("ru")) return "ru";
   return "en";

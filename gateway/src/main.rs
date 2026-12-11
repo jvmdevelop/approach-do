@@ -2,7 +2,7 @@ use std::process::ExitCode;
 
 use mydoc_gateway::{
     app, auth,
-    config::{Clinics, Config, DoctorSeed},
+    config::{AccountSeed, Clinics, Config},
     demo,
     state::{AppState, query},
     store::{NewUser, Role, Store},
@@ -51,7 +51,7 @@ async fn run(config: Config, args: &[String]) -> Result<(), String> {
     let state = AppState::new(clinics, store, config.source_id);
     match args.first().map(String::as_str) {
         None | Some("serve") => {
-            seed_doctors(&state, &config).await;
+            seed_accounts(&state, &config).await;
             serve(state, &config).await
         }
         Some("clinics") => {
@@ -65,36 +65,42 @@ async fn run(config: Config, args: &[String]) -> Result<(), String> {
     }
 }
 
-async fn seed_doctors(state: &AppState, config: &Config) {
-    for doctor in &config.doctors {
-        if let Err(error) = seed_doctor(state, doctor).await {
-            tracing::warn!(login = doctor.login, %error, "doctor was not created");
+async fn seed_accounts(state: &AppState, config: &Config) {
+    let doctors = config.doctors.iter().map(|seed| (Role::Doctor, seed));
+    let patients = config.patients.iter().map(|seed| (Role::Patient, seed));
+    for (role, seed) in doctors.chain(patients) {
+        if let Err(error) = seed_account(state, role, seed).await {
+            tracing::warn!(role = role.as_str(), clinic = seed.clinic, %error, "account was not created");
         }
     }
 }
 
-async fn seed_doctor(state: &AppState, doctor: &DoctorSeed) -> Result<(), String> {
+async fn seed_account(state: &AppState, role: Role, seed: &AccountSeed) -> Result<(), String> {
     state
-        .clinic(&doctor.clinic)
-        .map_err(|_| format!("unknown clinic {}", doctor.clinic))?;
-    let hash = auth::hash_password(&doctor.password);
+        .clinic(&seed.clinic)
+        .map_err(|_| format!("unknown clinic {}", seed.clinic))?;
+    let login = match role {
+        Role::Patient => auth::normalize_phone(&seed.login).ok_or("patient login must be a KZ phone")?,
+        Role::Doctor => seed.login.clone(),
+    };
+    let hash = auth::hash_password(&seed.password);
     if let Some(user) = state
         .store
-        .find_user(&doctor.clinic, Role::Doctor, &doctor.login)
+        .find_user(&seed.clinic, role, &login)
         .map_err(|e| e.to_string())?
     {
-        if !auth::verify_password(&doctor.password, &user.password_hash) {
+        if !auth::verify_password(&seed.password, &user.password_hash) {
             state.store.set_password(user.id, &hash).map_err(|e| e.to_string())?;
         }
         return Ok(());
     }
-    let (person_id, name, branch_id) = resolve_person(state, &doctor.clinic, Role::Doctor, &doctor.login, &[]).await?;
+    let (person_id, name, branch_id) = resolve_person(state, &seed.clinic, role, &login, &[]).await?;
     state
         .store
         .insert_user(NewUser {
-            clinic: &doctor.clinic,
-            role: Role::Doctor,
-            login: &doctor.login,
+            clinic: &seed.clinic,
+            role,
+            login: &login,
             person_id,
             name: &name,
             branch_id,

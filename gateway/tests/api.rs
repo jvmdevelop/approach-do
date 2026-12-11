@@ -70,8 +70,8 @@ async fn fake_journal(State(fake): State<Arc<Fake>>, Query(q): Query<HashMap<Str
 async fn fake_patients(State(fake): State<Arc<Fake>>, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
     fake.hit("patients");
     let all = vec![
-        json!({ "id": MY_PATIENT, "branch_id": 1, "fio": "Сейткали Айгерим", "phone": "+7 701 111 22 33", "iin": "920411400123", "online_access": 1 }),
-        json!({ "id": OTHER_PATIENT, "branch_id": 1, "fio": "Петров Артём", "phone": "+7 702 444 55 66", "iin": "850930300456", "online_access": 1 }),
+        json!({ "id": MY_PATIENT, "branch_id": 1, "fio": "Сейткали Айгерим", "phone": "+7 701 111 22 33", "iin": "920411400121", "online_access": 1 }),
+        json!({ "id": OTHER_PATIENT, "branch_id": 1, "fio": "Петров Артём", "phone": "+7 702 444 55 66", "iin": "850930300459", "online_access": 1 }),
     ];
     let rows: Vec<Value> = all
         .into_iter()
@@ -86,7 +86,7 @@ async fn fake_seeing(State(fake): State<Arc<Fake>>, Query(q): Query<HashMap<Stri
     let last = q.get("cursor").map(String::as_str) == Some("bmV4dA==");
     let next = if last { Value::Null } else { json!("bmV4dA==") };
     Json(
-        json!({ "IsSuccess": true, "Error": null, "Data": [{ "id": if last { 2 } else { 1 } }], "Pagination": { "NextCursor": next, "HasMore": !last } }),
+        json!({ "IsSuccess": true, "Error": null, "Data": [{ "id": if last { 2 } else { 1 }, "status": 1 }, { "id": 9, "status": 0 }], "Pagination": { "NextCursor": next, "HasMore": !last } }),
     )
 }
 
@@ -320,14 +320,16 @@ async fn patient_books_and_cancels_only_own_records() {
 #[tokio::test]
 async fn first_booking_creates_account_and_blocks_takeover() {
     let h = Harness::new().await;
-    let register = |phone: &str, iin: &str| {
+    let register = |phone: &str, iin: &str, dob: &str| {
         h.http.post(format!("{}/api/auth/register", h.base)).json(&json!({
             "clinic": "clinic-1", "branch_id": 1, "master_id": DOCTOR, "service_ids": "101", "day": "2026-12-12", "time_from": "11:00",
-            "fio": "  Новый   Пациент ", "dob": "1990-05-15", "sex": 1, "phone": phone, "iin": iin,
+            "fio": "  Новый   Пациент ", "dob": dob, "sex": 1, "phone": phone, "iin": iin,
         })).send()
     };
 
-    let response = register("+7 705 000 11 22", "900515300999").await.unwrap();
+    let response = register("+7 705 000 11 22", "900515300994", "1990-05-15")
+        .await
+        .unwrap();
     assert_eq!(response.status().as_u16(), 200);
     let body: Value = response.json().await.unwrap();
     let password = body["password"].as_str().unwrap().to_owned();
@@ -339,7 +341,7 @@ async fn first_booking_creates_account_and_blocks_takeover() {
     assert_eq!(h.login("patient", "77050001122", &password).await.0, 200);
 
     assert_eq!(
-        register("+7 705 000 11 22", "900515300999")
+        register("+7 705 000 11 22", "900515300994", "1990-05-15")
             .await
             .unwrap()
             .status()
@@ -347,15 +349,23 @@ async fn first_booking_creates_account_and_blocks_takeover() {
         409
     );
 
+    for (iin, error) in [("900515300995", "invalid_iin"), ("850930300459", "invalid_dob")] {
+        let rejected = register("+7 705 000 11 33", iin, "1990-05-15").await.unwrap();
+        assert_eq!(rejected.status().as_u16(), 400);
+        assert_eq!(rejected.json::<Value>().await.unwrap()["error"], json!(error));
+    }
+
     for phone in ["+7 707 999 88 77", "+7 702 444 55 66"] {
         let sent = h.fake.count("post_appointments");
-        let takeover = register(phone, "850930300456").await.unwrap();
+        let takeover = register(phone, "850930300459", "1985-09-30").await.unwrap();
         assert_eq!(takeover.status().as_u16(), 409);
         assert_eq!(takeover.json::<Value>().await.unwrap()["error"], json!("patient_known"));
         assert_eq!(h.fake.count("post_appointments"), sent);
     }
 
-    let matched = register("+7 705 999 00 00", "900515300888").await.unwrap();
+    let matched = register("+7 705 999 00 00", "900515300880", "1990-05-15")
+        .await
+        .unwrap();
     assert_eq!(matched.json::<Value>().await.unwrap()["error"], json!("patient_known"));
     assert_eq!(h.fake.count("delete_appointments"), 1);
 }
@@ -391,7 +401,7 @@ async fn empty_online_booking_falls_back_to_requests() {
             .send()
     };
 
-    let guest = json!({ "clinic": "clinic-1", "fio": "Новый Пациент", "dob": "1990-05-15", "sex": 1, "phone": "+7 705 000 11 22", "iin": "900515300999" });
+    let guest = json!({ "clinic": "clinic-1", "fio": "Новый Пациент", "dob": "1990-05-15", "sex": 1, "phone": "+7 705 000 11 22", "iin": "900515300994" });
     let account: Value = send("/api/auth/register", "", guest)
         .await
         .unwrap()
@@ -462,7 +472,7 @@ async fn seeings_follow_cursor_to_the_last_page() {
     let token = h.token("patient", "77011112233", "patient-pass").await;
     assert_eq!(
         h.get(&token, "/api/me/seeings").await,
-        (200, json!([{ "id": 1 }, { "id": 2 }]))
+        (200, json!([{ "id": 1, "status": 1 }, { "id": 2, "status": 1 }]))
     );
     assert_eq!(h.fake.count("seeing"), 2);
 }
@@ -576,12 +586,12 @@ async fn demo_clinic_books_persists_and_stays_separate() {
         "fio": "Новый Пациент", "dob": "1990-05-15", "sex": 1, "phone": phone, "iin": iin,
     })).send()
     };
-    let created = register("77050001122", "900515300999").await.unwrap();
+    let created = register("77050001122", "900515300994").await.unwrap();
     assert_eq!(created.status().as_u16(), 200);
     let created: Value = created.json().await.unwrap();
     assert_eq!(created["appointment"].get("request"), None);
     assert_eq!(
-        register("77050001133", "900515300888").await.unwrap().status().as_u16(),
+        register("77050001133", "900515300880").await.unwrap().status().as_u16(),
         422
     );
 
@@ -727,7 +737,7 @@ async fn registration_attempts_are_limited() {
             .json(&json!({
                 "clinic": "clinic-1", "branch_id": 1, "master_id": DOCTOR, "service_ids": "101", "day": "2026-12-12",
                 "time_from": "11:00", "fio": "Новый Пациент", "dob": "1985-09-30", "sex": 1, "phone": "+7 707 999 88 77",
-                "iin": "850930300456",
+                "iin": "850930300459",
             }))
             .send()
             .await
@@ -774,7 +784,7 @@ async fn freed_time_is_offered_to_the_waiting_patient() {
     assert_eq!(status, 200);
 
     let mut guest = visit(time(2));
-    let person = json!({ "clinic": "clinic-1", "fio": "Новый Пациент", "dob": "1990-05-15", "sex": 1, "phone": "+7 705 000 11 22", "iin": "900515300999" });
+    let person = json!({ "clinic": "clinic-1", "fio": "Новый Пациент", "dob": "1990-05-15", "sex": 1, "phone": "+7 705 000 11 22", "iin": "900515300994" });
     guest
         .as_object_mut()
         .unwrap()

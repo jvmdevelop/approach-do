@@ -10,7 +10,7 @@
 ## Архитектура
 
 ```
-app/ (Tauri 2, React)  ->  gateway/ (Rust, axum, SQLite)  ->  MyDoc API
+app/ (Tauri 2, React) или expo/ (iPhone)  ->  gateway/ (Rust, axum, SQLite)  ->  MyDoc API
 ```
 
 Токен MyDoc открывает всю базу клиники и ограничен одним запросом в 2 секунды, поэтому он хранится только на шлюзе. Шлюз отвечает за вход, права доступа, кэш и очередь запросов.
@@ -29,6 +29,18 @@ make test
 
 `make` вшивает в APK адрес шлюза по IP компьютера. Свой адрес: `make GATEWAY=https://host`. Перед первой сборкой Android: `rustup target add aarch64-linux-android`. На macOS есть `make mac`, `make ios-sim` и `make ios TEAM=<Team ID>`, остальное в `make help`.
 
+### iPhone через Expo Go
+
+`expo/` - оболочка на Expo SDK 58: интерфейс из `app/` вшит внутрь, напоминания и внешние ссылки нативные. Первый раз нужен бесплатный аккаунт Expo:
+
+```sh
+cd expo && npm ci && npx eas-cli@latest login && npx eas-cli@latest init
+npx eas-cli@latest update:configure
+cd .. && make expo-publish
+```
+
+Для проверки откройте QR из страницы обновления на expo.dev в Expo Go. `make expo` запускает туннель с компьютера, но на iPhone он требует входа в тот же аккаунт Expo.
+
 Аккаунт врача:
 
 ```sh
@@ -42,6 +54,7 @@ cd gateway && cargo run --release -- user add --clinic clinic-1 --role doctor --
 | `MY_DOC_CLINICS` | клиники: `"Клиника А=токен;Клиника Б=токен"` |
 | `GATEWAY_DEMO_CLINIC` | название тестовой клиники с вымышленными данными, пусто - выключена |
 | `GATEWAY_DOCTORS` | врачи, которых шлюз создаёт при запуске: `"clinic-1:логин:пароль"` через `;`, пароль от 8 символов |
+| `GATEWAY_PATIENTS` | то же для пациентов, логин - телефон: `"clinic-1:77001234567:пароль"` |
 | `GATEWAY_BIND`, `GATEWAY_DB` | адрес шлюза и файл базы |
 
 Вход в тестовую клинику: врач `isaeva`, пациент `+7 701 000 00 01`, пароль `demo1234`.

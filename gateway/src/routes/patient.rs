@@ -8,7 +8,7 @@ use axum::{
 use serde_json::{Value, json};
 
 use super::{
-    BOOKING_CACHE, HALF_MINUTE, MIN, extend, first,
+    BOOKING_CACHE, HALF_MINUTE, MIN, extend, first, only_published,
     visits::{Visit, VisitBody, mark_confirmed, mark_waiting},
 };
 use crate::{
@@ -55,6 +55,7 @@ async fn my_visits(State(state): State<AppState>, current: CurrentUser) -> AppRe
 async fn my_seeings(State(state): State<AppState>, current: CurrentUser) -> AppResult<Json<Value>> {
     let user = current.require(Role::Patient)?;
     let mut seeings = patient_list(&state, user, "patientseeing", "patient_id", MIN).await?;
+    only_published(&mut seeings);
     extend(&mut seeings, state.store.protocols(&user.clinic, user.person_id)?);
     Ok(Json(seeings))
 }

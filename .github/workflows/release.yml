@@ -42,15 +42,32 @@ jobs:
           path: mydoc.apk
 
   publish:
-    needs: [ios, android]
+    needs: android
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          merge-multiple: true
+          name: mydoc-apk
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" mydoc.apk mydoc.ipa --title "$TAG" --generate-notes --verify-tag -R "$GITHUB_REPOSITORY"
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" --title "$TAG" --generate-notes --verify-tag -R "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" mydoc.apk --clobber -R "$GITHUB_REPOSITORY"
+
+  publish-ios:
+    needs: [ios, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mydoc-ipa
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" mydoc.ipa --clobber -R "$GITHUB_REPOSITORY"

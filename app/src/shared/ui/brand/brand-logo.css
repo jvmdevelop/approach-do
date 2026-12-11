@@ -128,16 +128,6 @@
   }
 }
 
-.mydoc-lockup {
-  display: inline-flex;
-  align-items: center;
-  line-height: 1;
-}
-.mydoc-lockup__word {
-  font-weight: 700;
-  letter-spacing: -0.04em;
-}
-
 .mydoc-splash {
   position: fixed;
   inset: 0;

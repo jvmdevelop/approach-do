@@ -118,11 +118,11 @@ async fn public_slots(
         ("staff_id", q.staff_id.to_string()),
         ("datetime", date),
     ]);
-    Ok(Json(
-        state
-            .cached(&clinic, "bookingavailability", params, Duration::from_secs(20))
-            .await?,
-    ))
+    let mut availability = state
+        .cached(&clinic, "bookingavailability", params, Duration::from_secs(20))
+        .await?;
+    requests::split_windows(&mut availability);
+    Ok(Json(availability))
 }
 
 async fn dir_services(

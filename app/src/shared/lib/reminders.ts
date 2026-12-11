@@ -6,6 +6,7 @@ import {
   sendNotification,
 } from "@tauri-apps/plugin-notification";
 import { isDemoMode, isTauri } from "../api/transport";
+import { isExpo, postToShell } from "./nativeShell";
 
 export type Reminder = { key: string; at: number; title: string; body: string };
 
@@ -52,6 +53,7 @@ async function apply(reminders: Reminder[]) {
 }
 
 export function setReminders(reminders: Reminder[]) {
+  if (isExpo && !isDemoMode()) return postToShell({ type: "reminders", reminders });
   if (!supported()) return;
   queue = queue.then(() => apply(reminders)).catch(() => undefined);
 }

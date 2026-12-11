@@ -29,7 +29,7 @@ SIGNER := $(lastword $(sort $(wildcard $(SDK)/build-tools/*)))/apksigner
 ADB := $(SDK)/platform-tools/adb
 
 .DEFAULT_GOAL := apk
-.PHONY: apk debug install gateway dev test clean help check-gateway icons mac ios ios-sim ios-prepare check-mac release
+.PHONY: apk debug install gateway dev test clean help check-gateway icons mac ios ios-sim ios-prepare check-mac release expo expo-publish
 
 check-gateway:
 	@test -n "$(GATEWAY)" || { echo "Нет сети, укажите адрес: make GATEWAY=http://<ip>:8787"; exit 1; }
@@ -85,6 +85,23 @@ ios-sim: ios-prepare
 	xcrun simctl bootstatus $$id -b && open -a Simulator && \
 	xcrun simctl install $$id "$$bundle" && xcrun simctl launch $$id kz.mydoc.app
 
+EXPO_GATEWAY ?= https://mydoc-gateway.onrender.com
+
+expo/node_modules: expo/package.json expo/package-lock.json
+	cd expo && npm ci
+	@touch $@
+
+expo/web/bundle.ts: FORCE app/node_modules expo/node_modules
+	cd expo && GATEWAY=$(EXPO_GATEWAY) npm run -s bundle
+
+FORCE:
+
+expo: expo/web/bundle.ts
+	cd expo && npx expo start --tunnel
+
+expo-publish: expo/web/bundle.ts
+	cd expo && npx eas-cli@latest update --branch production --environment production --message "$$(git log -1 --format=%s)"
+
 gateway:
 	cd gateway && cargo run --release
 
@@ -113,6 +130,8 @@ help:
 	@echo "make mac       приложение для macOS в ./mydoc.dmg (только на маке)"
 	@echo "make ios       сборка для iPhone в ./mydoc.ipa: make ios TEAM=<Team ID> (только на маке)"
 	@echo "make ios-sim   собрать и открыть в симуляторе iPhone (только на маке)"
+	@echo "make expo      открыть на iPhone через Expo Go, пока включён компьютер"
+	@echo "make expo-publish  опубликовать для Expo Go, компьютер потом не нужен"
 	@echo "make gateway   запустить шлюз на :8787"
 	@echo "make dev       запустить desktop-версию"
 	@echo "make test      тесты шлюза и проверка фронтенда"

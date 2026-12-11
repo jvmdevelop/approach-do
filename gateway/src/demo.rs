@@ -263,7 +263,7 @@ impl Demo {
                 "12.03.1990",
                 0,
                 PATIENT_PHONE,
-                "900312400015",
+                "900312400010",
             ),
             patient(
                 FIRST_PATIENT + 1,
@@ -271,7 +271,7 @@ impl Demo {
                 "21.07.1985",
                 1,
                 "77010000002",
-                "850721300028",
+                "850721300026",
             ),
         ];
         patients.extend(self.saved.lock().expect("demo lock").patients.iter().cloned());

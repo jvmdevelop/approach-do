@@ -22,7 +22,7 @@ import { api } from "../../../shared/api/gateway";
 import { ApiFailure, type AppointmentRequest, type RegisterResult } from "../../../shared/api/types";
 import { formatIsoDate, formatPhoneInput, isValidKzPhone, phoneDigits } from "../../../shared/lib/format";
 import { canSavePassword, savePassword, type SaveOutcome } from "../../../shared/lib/passwords";
-import { parseIin } from "../../../shared/lib/iin";
+import { dobMatchesIin, iinProblem, parseIin } from "../../../shared/lib/iin";
 import { useResource } from "../../../shared/lib/useResource";
 import { EmptyState, ErrorState, Spinner } from "../../../shared/ui/states";
 import { useSession } from "../../../entities/session/model/session";
@@ -47,19 +47,22 @@ export function FirstVisitPage({ onBack }: { onBack: () => void }) {
   const [saved, setSaved] = useState<SaveOutcome | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const iinIssue = iinProblem(details.iin);
   const iinInfo = parseIin(details.iin);
-  const askPersonal = manual || (details.iin.length === 12 && !iinInfo);
+  const askPersonal = manual || (!iinIssue && !iinInfo);
 
   function changeIin(value: string) {
     const iin = value.replace(/\D/g, "").slice(0, 12);
     const info = parseIin(iin);
+    if (iin.length === 12) setTouched((current) => ({ ...current, iin: true }));
+    if (info) setManual(false);
     setDetails((current) => ({ ...current, iin, ...(info && { dob: info.dob, sex: info.sex }) }));
   }
 
   const errors = {
     fio: details.fio.trim().split(/\s+/).length < 2,
-    iin: !/^\d{12}$/.test(details.iin),
-    dob: !/^\d{4}-\d{2}-\d{2}$/.test(details.dob),
+    iin: iinIssue !== null,
+    dob: iinIssue ? !details.dob : !dobMatchesIin(details.iin, details.dob),
     sex: details.sex === null,
     phone: !isValidKzPhone(details.phone),
   };
@@ -121,7 +124,7 @@ export function FirstVisitPage({ onBack }: { onBack: () => void }) {
           onChange={(e) => changeIin(e.target.value)}
           onBlur={blur("iin")}
           error={show("iin")}
-          helperText={show("iin") ? t("errors.invalid_iin") : t("guest.iinHint")}
+          helperText={show("iin") && iinIssue ? t(`guest.${iinIssue}`) : t("guest.iinHint")}
           autoComplete="off"
           slotProps={{ htmlInput: { "data-field": "iin", inputMode: "numeric", enterKeyHint: "next" } }}
           fullWidth
@@ -152,8 +155,9 @@ export function FirstVisitPage({ onBack }: { onBack: () => void }) {
               type="date"
               value={details.dob}
               onChange={(e) => setDetails({ ...details, dob: e.target.value })}
+              onBlur={blur("dob")}
               error={show("dob")}
-              helperText={show("dob") ? t("auth.required") : undefined}
+              helperText={show("dob") ? t(details.dob ? "errors.invalid_dob" : "auth.required") : undefined}
               slotProps={{ inputLabel: { shrink: true }, htmlInput: { "data-field": "dob" } }}
               fullWidth
             />

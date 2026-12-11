@@ -79,9 +79,6 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
     <Box component="form" noValidate onSubmit={submit} sx={{ width: "100%" }}>
       <Stack spacing={2.25}>
         <AuthHeader />
-        <Typography component="h2" variant="h5" sx={{ pt: 2, fontWeight: 650, letterSpacing: "-.035em" }}>
-          {t("auth.title")}
-        </Typography>
         {isDemoMode() && (
           <Alert severity="info">
             {t("auth.demo")}

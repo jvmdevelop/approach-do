@@ -13,6 +13,7 @@ import type {
   User,
   WorkTime,
 } from "./types";
+import { dobMatchesIin, iinProblem } from "../lib/iin";
 
 const ALMATY_OFFSET = 5 * 3600;
 const DAY = 86400;
@@ -139,7 +140,7 @@ function buildClinic(
       dob: "11.04.1992",
       sex: 0,
       phone: "+7 701 111 22 33",
-      iin: "920411400123",
+      iin: "920411400121",
       online_access: 1,
     },
     {
@@ -149,7 +150,7 @@ function buildClinic(
       dob: "30.09.1985",
       sex: 1,
       phone: "+7 702 444 55 66",
-      iin: "850930300456",
+      iin: "850930300459",
       online_access: 1,
     },
   ];
@@ -532,7 +533,8 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
     if (!clinic) return fail(404, "unknown_clinic");
     const phone = normalizePhone(String(input.phone));
     if (!/^7\d{10}$/.test(phone)) return fail(400, "invalid_phone");
-    if (!/^\d{12}$/.test(String(input.iin))) return fail(400, "invalid_iin");
+    if (iinProblem(String(input.iin))) return fail(400, "invalid_iin");
+    if (!dobMatchesIin(String(input.iin), String(input.dob))) return fail(400, "invalid_dob");
     if (
       registered.has(`${clinic.clinic.id}:${phone}`) ||
       clinic.patients.some((p) => normalizePhone(p.phone ?? "") === phone)

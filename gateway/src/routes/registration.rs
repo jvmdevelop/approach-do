@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::{
     BOOKING_CACHE,
     auth::{new_password, start_session},
-    first,
+    first, iin,
     input::is_date,
     visits::VisitBody,
 };
@@ -53,10 +53,13 @@ impl RegisterBody {
         if fio.is_empty() || fio.chars().count() > 200 {
             return Err(AppError::BadRequest("invalid_fio"));
         }
-        if self.iin.len() != 12 || !self.iin.chars().all(|c| c.is_ascii_digit()) {
+        if !iin::is_iin(&self.iin) {
             return Err(AppError::BadRequest("invalid_iin"));
         }
-        if !is_date(&self.dob) || !self.visit.is_valid() || self.sex > 1 {
+        if !is_date(&self.dob) || !iin::matches_dob(&self.iin, &self.dob) {
+            return Err(AppError::BadRequest("invalid_dob"));
+        }
+        if !self.visit.is_valid() || self.sex > 1 {
             return Err(AppError::BadRequest("invalid_booking"));
         }
         let dob = format!("{}.{}.{}", &self.dob[8..10], &self.dob[5..7], &self.dob[0..4]);

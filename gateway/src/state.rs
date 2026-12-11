@@ -159,7 +159,7 @@ impl AppState {
                 let list = sources.as_array().cloned().unwrap_or_default();
                 let hint = |name: &str| {
                     let name = name.to_lowercase();
-                    ["прилож", "mobile", "app", "mydoc", "онлайн", "online"]
+                    ["прилож", "mobile", "app", "mydoc", "онлайн", "online", "интернет"]
                         .iter()
                         .any(|h| name.contains(h))
                 };

@@ -77,16 +77,3 @@ export function BrandMark({
     </svg>
   );
 }
-
-type BrandLockupProps = { size?: number; color?: string };
-
-export function BrandLockup({ size = 32, color = "inherit" }: BrandLockupProps) {
-  return (
-    <span className="mydoc-lockup" style={{ gap: size * 0.32, color }}>
-      <BrandMark size={size} title="" />
-      <span className="mydoc-lockup__word" style={{ fontSize: size * 0.82 }}>
-        MyDoc
-      </span>
-    </span>
-  );
-}

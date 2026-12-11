@@ -206,6 +206,25 @@ fn shifts_for(worktime: &[(i64, i64, i64)], day: i64, today: i64) -> Vec<(i64, i
     worktime.iter().map(|(d, _, _)| *d).max().map(on).unwrap_or_default()
 }
 
+pub fn split_windows(availability: &mut Value) {
+    let Some(duration) = availability["min_duration"].as_i64().filter(|d| *d > 0) else {
+        return;
+    };
+    let windows: Vec<(i64, i64)> = rows(&availability["slots"])
+        .filter_map(|w| Some((w["from"].as_i64()?, w["to"].as_i64()?)))
+        .collect();
+    let now = unix_now();
+    let earliest = match availability["date_ts"].as_i64() {
+        Some(day) if day == today() => now - day,
+        _ => 0,
+    };
+    let slots: Vec<Value> = free_slots(&windows, &[], duration, earliest)
+        .into_iter()
+        .map(|(from, to)| json!({ "from": from, "to": to, "from_time": hm(from), "to_time": hm(to) }))
+        .collect();
+    availability["slots"] = json!(slots);
+}
+
 pub fn free_slots(shifts: &[(i64, i64)], busy: &[(i64, i64)], duration: i64, earliest: i64) -> Vec<(i64, i64)> {
     let mut slots = BTreeSet::new();
     for &(start, end) in shifts {
@@ -366,6 +385,21 @@ pub fn save(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn splits_windows_into_visits() {
+        let mut data = json!({
+            "date_ts": 0, "min_duration": 1800,
+            "slots": [{ "from": 32400, "to": 39600 }, { "from": 50400, "to": 52200 }],
+        });
+        split_windows(&mut data);
+        let times: Vec<&str> = rows(&data["slots"]).filter_map(|s| s["from_time"].as_str()).collect();
+        assert_eq!(times, ["09:00", "09:30", "10:00", "10:30", "14:00"]);
+
+        let mut empty = json!({ "min_duration": null, "slots": [] });
+        split_windows(&mut empty);
+        assert_eq!(empty["slots"], json!([]));
+    }
 
     #[test]
     fn converts_days_both_ways() {

@@ -1,6 +1,7 @@
 mod auth;
 mod catalog;
 mod doctor;
+mod iin;
 mod input;
 mod patient;
 mod protocols;
@@ -34,6 +35,12 @@ pub fn router(state: AppState) -> Router {
 
 fn first(value: Value) -> Option<Value> {
     value.as_array().and_then(|items| items.first().cloned())
+}
+
+fn only_published(seeings: &mut Value) {
+    if let Some(items) = seeings.as_array_mut() {
+        items.retain(|seeing| seeing["status"].as_i64() == Some(1));
+    }
 }
 
 fn extend(list: &mut Value, extra: Vec<Value>) {

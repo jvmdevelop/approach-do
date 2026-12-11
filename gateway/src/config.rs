@@ -62,7 +62,8 @@ pub struct Config {
     pub cors_origins: Vec<String>,
     pub source_id: Option<u64>,
     pub demo_clinic: Option<String>,
-    pub doctors: Vec<DoctorSeed>,
+    pub doctors: Vec<AccountSeed>,
+    pub patients: Vec<AccountSeed>,
 }
 
 impl Config {
@@ -89,21 +90,24 @@ impl Config {
                 .unwrap_or_default(),
             source_id: var("MY_DOC_SOURCE_ID").and_then(|value| value.parse().ok()),
             demo_clinic: var("GATEWAY_DEMO_CLINIC"),
+            patients: var("GATEWAY_PATIENTS")
+                .map(|value| parse_accounts(&value))
+                .unwrap_or_default(),
             doctors: var("GATEWAY_DOCTORS")
-                .map(|value| parse_doctors(&value))
+                .map(|value| parse_accounts(&value))
                 .unwrap_or_default(),
         }
     }
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct DoctorSeed {
+pub struct AccountSeed {
     pub clinic: String,
     pub login: String,
     pub password: String,
 }
 
-pub fn parse_doctors(value: &str) -> Vec<DoctorSeed> {
+pub fn parse_accounts(value: &str) -> Vec<AccountSeed> {
     value
         .split(';')
         .filter_map(|entry| {
@@ -113,7 +117,7 @@ pub fn parse_doctors(value: &str) -> Vec<DoctorSeed> {
                 parts.next()?.trim().to_lowercase(),
                 parts.next()?.trim(),
             );
-            (!clinic.is_empty() && !login.is_empty() && password.len() >= 8).then(|| DoctorSeed {
+            (!clinic.is_empty() && !login.is_empty() && password.len() >= 8).then(|| AccountSeed {
                 clinic: clinic.to_owned(),
                 login,
                 password: password.to_owned(),
@@ -140,8 +144,8 @@ mod tests {
     #[test]
     fn parses_doctors_and_skips_weak_passwords() {
         assert_eq!(
-            parse_doctors("clinic-1:Ivanov:long:pass ; clinic-1:petrov:short; broken"),
-            vec![DoctorSeed {
+            parse_accounts("clinic-1:Ivanov:long:pass ; clinic-1:petrov:short; broken"),
+            vec![AccountSeed {
                 clinic: "clinic-1".into(),
                 login: "ivanov".into(),
                 password: "long:pass".into()
