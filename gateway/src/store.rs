@@ -139,6 +139,11 @@ CREATE TABLE IF NOT EXISTS protocols (
   updated_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 CREATE INDEX IF NOT EXISTS protocols_patient ON protocols(clinic, patient_id);
+CREATE TABLE IF NOT EXISTS sent_protocols (
+  protocol_id INTEGER PRIMARY KEY,
+  mis_id INTEGER NOT NULL,
+  sections TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS confirmations (
   clinic TEXT NOT NULL,
   record_id INTEGER NOT NULL,
@@ -192,10 +197,24 @@ fn row_to_protocol(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     Ok(json!({
         "id": LOCAL_ID_BASE + row.get::<_, i64>(0)? as u64, "patient_id": row.get::<_, i64>(1)?, "user_id": row.get::<_, i64>(2)?,
         "create_date": row.get::<_, i64>(4)?, "status": 1, "branch_id": 0, "local": true, "details": details,
+        "mis_id": row.get::<_, Option<i64>>(5)?, "sent": row.get::<_, bool>(6)?,
     }))
 }
 
-const PROTOCOL_COLUMNS: &str = "id, patient_id, doctor_id, sections, created_at";
+const PROTOCOL_COLUMNS: &str = "id, patient_id, doctor_id, sections, created_at, \
+    (SELECT mis_id FROM sent_protocols s WHERE s.protocol_id = protocols.id), \
+    EXISTS (SELECT 1 FROM sent_protocols s WHERE s.protocol_id = protocols.id AND s.sections = protocols.sections)";
+const UNSENT_BATCH: i64 = 10;
+
+pub struct Protocol {
+    pub id: u64,
+    pub clinic: String,
+    pub patient_id: u64,
+    pub doctor_id: u64,
+    pub sections: Vec<Section>,
+    pub created_at: i64,
+    pub mis_id: Option<u64>,
+}
 
 const REQUEST_COLUMNS: &str = "id, patient_id, branch_id, master_id, day, timefrom, timeto, details, rec_status";
 
@@ -258,6 +277,38 @@ impl Store {
         rows.collect()
     }
 
+    pub fn unsent_protocols(&self, clinic: &str) -> rusqlite::Result<Vec<Protocol>> {
+        let db = self.db.lock().expect("db lock");
+        let mut statement = db.prepare(
+            "SELECT p.id, p.clinic, p.patient_id, p.doctor_id, p.sections, p.created_at, s.mis_id \
+             FROM protocols p LEFT JOIN sent_protocols s ON s.protocol_id = p.id \
+             WHERE p.clinic = ?1 AND p.patient_id <= ?2 AND (s.sections IS NULL OR s.sections <> p.sections) \
+             ORDER BY RANDOM() LIMIT ?3",
+        )?;
+        let rows = statement.query_map(params![clinic, LOCAL_ID_BASE as i64, UNSENT_BATCH], |row| {
+            let sections: String = row.get(4)?;
+            Ok(Protocol {
+                id: row.get::<_, i64>(0)? as u64,
+                clinic: row.get(1)?,
+                patient_id: row.get::<_, i64>(2)? as u64,
+                doctor_id: row.get::<_, i64>(3)? as u64,
+                sections: serde_json::from_str(&sections).unwrap_or_default(),
+                created_at: row.get(5)?,
+                mis_id: row.get::<_, Option<i64>>(6)?.map(|id| id as u64),
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn mark_protocol_sent(&self, protocol: &Protocol, mis_id: u64) -> rusqlite::Result<()> {
+        let db = self.db.lock().expect("db lock");
+        db.execute(
+            "INSERT OR REPLACE INTO sent_protocols (protocol_id, mis_id, sections) VALUES (?1, ?2, ?3)",
+            params![protocol.id as i64, mis_id as i64, json!(protocol.sections).to_string()],
+        )?;
+        Ok(())
+    }
+
     pub fn insert_request(&self, r: NewRequest<'_>) -> rusqlite::Result<Option<u64>> {
         let db = self.db.lock().expect("db lock");
         let taken: bool = db.query_row(
@@ -297,6 +348,16 @@ impl Store {
         let db = self.db.lock().expect("db lock");
         let mut statement = db.prepare(&format!("SELECT {REQUEST_COLUMNS} FROM requests WHERE clinic = ?1 AND master_id = ?2 AND day = ?3 AND rec_status = 1"))?;
         let rows = statement.query_map(params![clinic, master_id as i64, day], row_to_request)?;
+        rows.collect()
+    }
+
+    pub fn request_patients(&self, clinic: &str, master_id: u64) -> rusqlite::Result<Vec<(u64, i64)>> {
+        let db = self.db.lock().expect("db lock");
+        let mut statement =
+            db.prepare("SELECT patient_id, MAX(day) FROM requests WHERE clinic = ?1 AND master_id = ?2 AND rec_status = 1 GROUP BY patient_id")?;
+        let rows = statement.query_map(params![clinic, master_id as i64], |row| {
+            Ok((row.get::<_, i64>(0)? as u64, row.get(1)?))
+        })?;
         rows.collect()
     }
 

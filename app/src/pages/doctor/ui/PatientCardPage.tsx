@@ -94,13 +94,15 @@ export function PatientCardPage({ patientId, onBack }: { patientId: number; onBa
       >
         {t("doctor.seeings")}
       </SectionTitle>
-      <Alert
-        severity="info"
-        variant="outlined"
-        sx={{ mb: 1.5, borderRadius: 2, "& .MuiAlert-message": { fontSize: 13 } }}
-      >
-        {t("doctor.protocolUnavailable")}
-      </Alert>
+      {!seeings.data?.some((seeing) => seeing.sent) && (
+        <Alert
+          severity="info"
+          variant="outlined"
+          sx={{ mb: 1.5, borderRadius: 2, "& .MuiAlert-message": { fontSize: 13 } }}
+        >
+          {t("doctor.protocolUnavailable")}
+        </Alert>
+      )}
       {seeings.error && !seeings.data ? (
         <ErrorState error={seeings.error} onRetry={seeings.reload} />
       ) : !seeings.data ? (

@@ -10,6 +10,7 @@ use crate::{
     config::{Clinic, Clinics},
     error::{AppError, AppResult},
     limit::RateLimit,
+    mis,
     mydoc::{MyDocClient, Query},
     store::{Role, Store, User},
 };
@@ -86,10 +87,16 @@ impl AppState {
 
     pub async fn maintain(self) {
         let mut minute = tokio::time::interval(Duration::from_secs(60));
+        let sink = mis::protocol_sink();
         for tick in (0..u32::MAX).cycle() {
             minute.tick().await;
             self.cache.sweep();
             self.throttle.sweep();
+            if let Some(sink) = &sink
+                && let Err(error) = mis::send_protocols(&self, sink.as_ref()).await
+            {
+                tracing::warn!(%error, "protocols were not sent");
+            }
             if tick % WARM_UP_EVERY == 0 {
                 self.warm_up().await;
             }

@@ -28,6 +28,7 @@ import { refreshAll } from "../../shared/lib/useResource";
 import { isDemoMode } from "../../shared/api/transport";
 import { useActiveSession } from "../../entities/session/model/session";
 import { useBranches } from "../../entities/clinic/model/directory";
+import { NotificationBell } from "../../features/notifications/ui/NotificationBell";
 import { SettingsSheet } from "../../features/settings/ui/SettingsSheet";
 
 export type Tab<K extends string> = { key: K; label: string; icon: ReactNode };
@@ -118,6 +119,7 @@ export function AppShell<K extends string>({ tabs, active, onChange, children }:
               }}
             />
           )}
+          <NotificationBell />
           <IconButton
             onClick={(event) => setProfileAnchor(event.currentTarget)}
             aria-label={session.name}

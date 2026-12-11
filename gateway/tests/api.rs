@@ -909,4 +909,38 @@ async fn patient_moves_own_visit_in_the_clinic_system() {
     let cancel = format!("/api/me/appointments/{}", booked["id"]);
     assert_eq!(send(Method::DELETE, &cancel, token, json!(null)).await.0, 200);
     assert_eq!(send(Method::POST, &path, token, to(day, "12:00")).await.0, 409);
+
+    let login = json!({ "clinic": "demo", "role": "doctor", "login": "isaeva", "password": demo::PASSWORD });
+    let (_, account) = send(Method::POST, "/api/auth/login", "", login).await;
+    let doctor = account["token"].as_str().unwrap();
+    for (who, named) in [(doctor, true), (token, false)] {
+        let (status, feed) = send(Method::GET, "/api/notifications", who, json!(null)).await;
+        assert_eq!(status, 200, "{feed}");
+        let kinds: Vec<&str> = feed
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|n| n["kind"].as_str())
+            .collect();
+        assert_eq!(kinds, ["cancelled", "created", "moved", "created"]);
+        assert_eq!(feed[0]["timefrom"], json!(11 * 3600));
+        assert_eq!(feed[0]["fio"].is_string(), named);
+    }
+    assert_eq!(send(Method::GET, "/api/notifications", "", json!(null)).await.0, 401);
+    let (_, patients) = send(Method::GET, "/api/doctor/patients", doctor, json!(null)).await;
+    let ids: Vec<u64> = patients
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|p| p["id"].as_u64())
+        .collect();
+    assert!(ids.contains(&3001) && patients[0]["fio"].is_string());
+    assert_eq!(
+        send(Method::GET, "/api/doctor/patients", token, json!(null)).await.0,
+        403
+    );
+    for id in ids {
+        let path = format!("/api/doctor/patients/{id}");
+        assert_eq!(send(Method::GET, &path, doctor, json!(null)).await.0, 200);
+    }
 }

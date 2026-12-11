@@ -113,6 +113,15 @@ struct Saved {
     cancelled: Vec<u64>,
     #[serde(default)]
     moved: HashMap<u64, (i64, i64, i64)>,
+    #[serde(default)]
+    log: Vec<Value>,
+}
+
+impl Saved {
+    fn note(&mut self, record: u64, kind: u8, data: Value) {
+        let id = self.log.len() + 1;
+        self.log.push(json!({ "id": id, "jr_id": record, "operation_type": kind, "operation_date": unix_now(), "data": data.to_string() }));
+    }
 }
 
 struct Demo {
@@ -338,6 +347,16 @@ impl Demo {
                 "id": 6001, "operation_type": "income", "record_id": 4002, "client_id": FIRST_PATIENT, "money": "9500.00", "status": 1,
                 "date": today() - 14 * DAY + 11 * HOUR, "check_id": null, "branch_id": 1,
             })], q, &["client_id"]),
+            "journaldatalog" => {
+                let since: i64 = get("operation_date_from").parse().unwrap_or(0);
+                let saved = self.saved.lock().expect("demo lock");
+                saved
+                    .log
+                    .iter()
+                    .filter(|entry| entry["operation_date"].as_i64() >= Some(since))
+                    .cloned()
+                    .collect()
+            }
             "bookingservices" => {
                 let services: Vec<Value> = SERVICES.iter().filter(|s| s.branch == branch()).map(|s| json!({
                     "id": s.id, "cat_id": s.category, "branch_id": s.branch, "name": s.name, "cost": s.cost, "minCost": s.cost, "maxCost": s.cost,
@@ -471,6 +490,7 @@ impl Demo {
                 "id": id, "patient_id": patient, "branch_id": branch, "master_id": doctor, "day": day, "timefrom": from, "timeto": to, "comment": null,
                 "status": 1, "rec_status": 1, "details": services.iter().enumerate().map(|(i, s)| detail(s, i)).collect::<Vec<_>>(),
             }));
+            saved.note(id, 14, json!({ "v1": patient, "v2": day, "v3": from, "v4": to, "v8": doctor, "v9": 1 }));
             Ok(json!({
                 "id": id, "day": date, "time_from": hm(from), "time_to": hm(to), "master_id": doctor, "patient_id": patient, "is_new_patient": known.is_none(),
                 "total_cost": services.iter().map(|s| s.cost).sum::<i64>(), "duration": duration,
@@ -488,12 +508,11 @@ impl Demo {
             return Err("Неверный запрос");
         };
         let mut records = self.records();
-        if !records
+        let patient = records
             .iter()
-            .any(|r| r["id"] == json!(id) && r["rec_status"] == json!(1))
-        {
-            return Err("Запись не найдена");
-        }
+            .find(|r| r["id"] == json!(id) && r["rec_status"] == json!(1))
+            .map(|r| r["patient_id"].clone())
+            .ok_or("Запись не найдена")?;
         records.retain(|r| r["id"] != json!(id));
         let day = almaty_midnight(date);
         let duration: i64 = chosen(ids).iter().map(|s| s.duration).sum();
@@ -509,17 +528,22 @@ impl Demo {
                     saved.moved.insert(id, (day, from, to));
                 }
             }
+            saved.note(id, 15, json!({ "v1": patient, "v2": 0, "v3": doctor, "v4": day, "v5": from }));
             Ok(json!({ "id": id, "day": date, "time_from": hm(from), "time_to": hm(to), "master_id": doctor, "duration": duration }))
         })
     }
 
     fn cancel(&self, id: u64, q: &HashMap<String, String>) -> Reply {
-        if !self.records().iter().any(|r| r["id"] == json!(id)) {
-            return Err("Запись не найдена");
-        }
+        let patient = self
+            .records()
+            .iter()
+            .find(|r| r["id"] == json!(id))
+            .map(|r| r["patient_id"].clone())
+            .ok_or("Запись не найдена")?;
         self.update(|saved| {
             if !saved.cancelled.contains(&id) {
                 saved.cancelled.push(id);
+                saved.note(id, 16, json!({ "v1": patient }));
             }
             Ok(())
         })?;

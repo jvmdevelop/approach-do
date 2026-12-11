@@ -3,6 +3,7 @@ mod catalog;
 mod doctor;
 mod iin;
 mod input;
+mod notifications;
 mod patient;
 mod protocols;
 mod registration;
@@ -18,7 +19,13 @@ use crate::state::AppState;
 
 const HALF_MINUTE: Duration = Duration::from_secs(30);
 const MIN: Duration = Duration::from_secs(60);
-const BOOKING_CACHE: [&str; 4] = ["journal", "bookingavailability", "bookingservices", "bookingstaff"];
+const BOOKING_CACHE: [&str; 5] = [
+    "journal",
+    "journaldatalog",
+    "bookingavailability",
+    "bookingservices",
+    "bookingstaff",
+];
 
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -30,6 +37,7 @@ pub fn router(state: AppState) -> Router {
         .merge(waitlist::routes())
         .merge(doctor::routes())
         .merge(protocols::routes())
+        .merge(notifications::routes())
         .with_state(state)
 }
 
@@ -43,8 +51,37 @@ fn only_published(seeings: &mut Value) {
     }
 }
 
+fn add_protocols(seeings: &mut Value, protocols: Vec<Value>) {
+    if let Some(items) = seeings.as_array_mut() {
+        items.retain(|seeing| {
+            !protocols
+                .iter()
+                .any(|p| p["mis_id"].as_u64().is_some_and(|id| seeing["id"].as_u64() == Some(id)))
+        });
+    }
+    extend(seeings, protocols);
+}
+
 fn extend(list: &mut Value, extra: Vec<Value>) {
     if let Some(list) = list.as_array_mut() {
         list.extend(extra);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sent_protocol_is_not_shown_twice() {
+        let mut seeings = json!([{ "id": 777 }, { "id": 778 }]);
+        add_protocols(
+            &mut seeings,
+            vec![json!({ "id": 1, "mis_id": 777 }), json!({ "id": 2, "mis_id": null })],
+        );
+        assert_eq!(
+            seeings,
+            json!([{ "id": 778 }, { "id": 1, "mis_id": 777 }, { "id": 2, "mis_id": null }])
+        );
     }
 }

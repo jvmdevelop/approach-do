@@ -5,6 +5,8 @@ import type {
   Branch,
   Clinic,
   JournalRecord,
+  Notification,
+  NotificationKind,
   Patient,
   Payment,
   PaymentCheck,
@@ -398,6 +400,21 @@ function fromToken(token: string | null): DemoUser | null {
   return patient ? { clinic, role: "patient", personId, name: patient.fio, branchId: patient.branch_id } : null;
 }
 
+const notes: Notification[] = [];
+
+function note(kind: NotificationKind, record: JournalRecord) {
+  notes.unshift({
+    id: notes.length + 1,
+    kind,
+    record_id: record.id,
+    patient_id: record.patient_id,
+    master_id: record.master_id,
+    day: record.day,
+    timefrom: record.timefrom,
+    at: Math.floor(Date.now() / 1000),
+  });
+}
+
 function booking(clinic: ClinicData, body: Record<string, unknown>, patientId: number): Raw {
   const masterId = Number(body.master_id);
   const ids = String(body.service_ids).split(",").map(Number);
@@ -429,6 +446,7 @@ function booking(clinic: ClinicData, body: Record<string, unknown>, patientId: n
     })),
   };
   clinic.journal.push(record);
+  note("created", record);
   return ok({
     id: record.id,
     day: isoDay(day),
@@ -575,6 +593,15 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
   if (path === "/api/dir/services") return ok(clinic.services);
   if (path === "/api/dir/staff") return ok(clinic.users.map((u) => ({ id: u.id, fullname: u.fullname })));
 
+  if (path === "/api/notifications")
+    return ok(
+      user.role === "patient"
+        ? notes.filter((n) => n.patient_id === user.personId)
+        : notes
+            .filter((n) => n.master_id === user.personId)
+            .map((n) => ({ ...n, fio: clinic.patients.find((p) => p.id === n.patient_id)?.fio ?? null })),
+    );
+
   if (path.startsWith("/api/me/")) {
     if (user.role !== "patient") return fail(403, "forbidden");
     const me = user.personId;
@@ -599,6 +626,7 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
       const slot = workingSlots(clinic, record.master_id, day, duration).find((s) => s.from_time === input.time_from);
       if (!slot) return fail(409, "slot_taken");
       Object.assign(record, { day, timefrom: slot.from, timeto: slot.to, confirmed: false });
+      note("moved", record);
       return ok({ id: record.id });
     }
     if (path === "/api/me/offers") return ok([]);
@@ -614,6 +642,7 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
       const record = clinic.journal.find((r) => r.id === Number(cancel[1]) && r.patient_id === me);
       if (!record) return fail(404, "not_found");
       record.rec_status = 0;
+      note("cancelled", record);
       return ok({
         id: record.id,
         status: 0,
@@ -649,6 +678,19 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
             ];
       return ok({ records, worktime });
     }
+    if (path === "/api/doctor/patients")
+      return ok(
+        clinic.patients
+          .filter((p) => relates(clinic, me, p.id))
+          .map((p) => ({
+            id: p.id,
+            fio: p.fio,
+            day: Math.max(
+              ...clinic.journal.filter((r) => r.master_id === me && r.patient_id === p.id).map((r) => r.day),
+            ),
+          }))
+          .sort((a, b) => b.day - a.day),
+      );
     const protocolMatch = path.match(/^\/api\/doctor\/(patients\/(\d+)\/protocols|protocols\/(\d+))$/);
     if (protocolMatch && method === "POST") {
       const details = (input.sections as { name: string; text: string }[])

@@ -12,6 +12,8 @@ const TEMPLATES = {
   note: ["noteText"],
 } as const;
 
+const REQUIRED = ["complaints", "diagnosis", "description", "conclusion", "noteText"] as const;
+
 type Template = keyof typeof TEMPLATES;
 
 type ProtocolEditorProps = {
@@ -30,11 +32,14 @@ export function ProtocolEditor({ patientId, patientName, seeing, onClose, onSave
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [checked, setChecked] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const names = seeing
     ? seeing.details.map((d) => d.group_name)
     : TEMPLATES[template].map((key) => t(`protocol.${key}`));
   const filled = names.some((name) => texts[name]?.trim());
+  const requiredNames = new Set<string>(REQUIRED.map((key) => t(`protocol.${key}`)));
+  const missing = names.filter((name) => requiredNames.has(name) && !texts[name]?.trim());
   const changed = seeing ? seeing.details.some((d) => (texts[d.group_name] ?? "") !== d.data) : filled;
 
   function requestClose() {
@@ -56,6 +61,10 @@ export function ProtocolEditor({ patientId, patientName, seeing, onClose, onSave
   }, []);
 
   async function save() {
+    if (missing.length > 0) {
+      setChecked(true);
+      return;
+    }
     setSaving(true);
     setError(null);
     const sections = names.map((name) => ({ name, text: texts[name] ?? "" }));
@@ -109,7 +118,10 @@ export function ProtocolEditor({ patientId, patientName, seeing, onClose, onSave
                 color={template === key ? "primary" : "default"}
                 variant={template === key ? "filled" : "outlined"}
                 aria-pressed={template === key}
-                onClick={() => setTemplate(key)}
+                onClick={() => {
+                  setTemplate(key);
+                  setChecked(false);
+                }}
                 sx={{ height: 40, flex: "none" }}
               />
             ))}
@@ -120,6 +132,9 @@ export function ProtocolEditor({ patientId, patientName, seeing, onClose, onSave
             <TextField
               key={name}
               label={name}
+              required={requiredNames.has(name)}
+              error={checked && missing.includes(name)}
+              helperText={checked && missing.includes(name) ? t("auth.required") : undefined}
               value={texts[name] ?? ""}
               onChange={(event) => setTexts({ ...texts, [name]: event.target.value })}
               disabled={saving}
@@ -167,6 +182,11 @@ export function ProtocolEditor({ patientId, patientName, seeing, onClose, onSave
         }}
       >
         <Box sx={{ maxWidth: 640, mx: "auto" }}>
+          {checked && missing.length > 0 && (
+            <Typography variant="body2" color="error" sx={{ mb: 1, textAlign: "center" }}>
+              {t("protocol.fillRequired")}
+            </Typography>
+          )}
           <Button fullWidth size="large" variant="contained" onClick={save} loading={saving} disabled={!filled}>
             {t("protocol.save")}
           </Button>

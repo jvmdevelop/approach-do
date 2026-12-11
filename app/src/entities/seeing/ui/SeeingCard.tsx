@@ -73,6 +73,7 @@ export function SeeingCard({
           <Typography variant="body2" color="text.secondary">
             {author ? `${author} · ` : ""}
             {formatTime(seeing.create_date, i18n.language)}
+            {seeing.sent ? ` · ${t("seeings.sent")}` : ""}
           </Typography>
         </Box>
         <ExpandMoreRoundedIcon

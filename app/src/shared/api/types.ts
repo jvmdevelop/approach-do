@@ -101,6 +101,22 @@ export type JournalRecord = {
 
 export type Offer = { id: number; record_id: number; master_id: number; day: number; timefrom: number };
 
+export type NotificationKind = "created" | "moved" | "cancelled";
+
+export type Notification = {
+  id: number;
+  kind: NotificationKind;
+  record_id: number;
+  patient_id: number;
+  master_id: number | null;
+  day: number;
+  timefrom: number;
+  at: number;
+  fio?: string | null;
+};
+
+export type DoctorPatient = { id: number; fio: string | null; day: number };
+
 export type SeeingDetail = { detail_id: number; group_num: number; group_name: string; data: string };
 
 export type Seeing = {
@@ -111,6 +127,7 @@ export type Seeing = {
   status: number;
   branch_id: number;
   local?: boolean;
+  sent?: boolean;
   details: SeeingDetail[];
 };
 

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::{
     Json, Router,
     extract::{Path, Query as QueryParams, State},
@@ -7,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
-    HALF_MINUTE, MIN,
+    HALF_MINUTE, MIN, add_protocols,
     auth::{new_password, throttle_key},
     extend, first,
     input::is_date,
@@ -19,12 +21,13 @@ use crate::{
     error::{AppError, AppResult},
     requests::almaty_midnight,
     state::{AppState, CurrentUser, query},
-    store::{NewUser, Role, is_local},
+    store::{NewUser, Role, User, is_local},
 };
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/doctor/schedule", get(schedule))
+        .route("/api/doctor/patients", get(doctor_patients))
         .route("/api/doctor/patients/{id}", get(doctor_patient))
         .route("/api/doctor/patients/{id}/visits", get(doctor_patient_visits))
         .route("/api/doctor/patients/{id}/seeings", get(doctor_patient_seeings))
@@ -79,6 +82,55 @@ async fn schedule(
         )
         .await?;
     Ok(Json(json!({ "records": records, "worktime": worktime })))
+}
+
+pub(super) async fn doctor_journal(state: &AppState, user: &User) -> AppResult<Value> {
+    let mine = query([("master_id", user.person_id.to_string()), ("limit", "100".into())]);
+    state.cached_all(&user.clinic, "journal", mine, MIN).await
+}
+
+pub(super) async fn patient_names(state: &AppState, clinic: &str) -> HashMap<u64, String> {
+    let page = query([("limit", "100".into())]);
+    let patients = state
+        .cached(clinic, "patients", page, MIN * 5)
+        .await
+        .unwrap_or_default();
+    patients
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((p["id"].as_u64()?, p["fio"].as_str()?.to_owned())))
+        .collect()
+}
+
+async fn doctor_patients(State(state): State<AppState>, current: CurrentUser) -> AppResult<Json<Value>> {
+    let user = current.require(Role::Doctor)?;
+    let journal = doctor_journal(&state, user).await?;
+    let mut visits: Vec<(u64, i64)> = journal
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| Some((r["patient_id"].as_u64()?, r["day"].as_i64()?)))
+        .collect();
+    visits.extend(state.store.request_patients(&user.clinic, user.person_id)?);
+    let mut last: HashMap<u64, i64> = HashMap::new();
+    for (id, day) in visits {
+        let latest = last.entry(id).or_insert(day);
+        *latest = day.max(*latest);
+    }
+    let mut list: Vec<(u64, i64)> = last.into_iter().collect();
+    list.sort_by_key(|(id, day)| (-day, *id));
+    let names = patient_names(&state, &user.clinic).await;
+    let mut patients = Vec::with_capacity(list.len());
+    for (id, day) in list {
+        let fio = if is_local(id) {
+            state.store.patient(&user.clinic, id)?.map(|p| p["fio"].clone())
+        } else {
+            names.get(&id).map(|name| json!(name))
+        };
+        patients.push(json!({ "id": id, "fio": fio, "day": day }));
+    }
+    Ok(Json(json!(patients)))
 }
 
 pub(super) async fn authorize_patient(state: &AppState, current: &CurrentUser, patient_id: u64) -> AppResult<String> {
@@ -218,6 +270,6 @@ async fn doctor_patient_seeings(
             .await?
     };
     only_published(&mut seeings);
-    extend(&mut seeings, state.store.protocols(&clinic, id)?);
+    add_protocols(&mut seeings, state.store.protocols(&clinic, id)?);
     Ok(Json(seeings))
 }
