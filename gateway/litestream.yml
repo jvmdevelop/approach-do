@@ -1,0 +1,12 @@
+dbs:
+  - path: ${GATEWAY_DB}
+    replica:
+      type: s3
+      bucket: ${BACKUP_BUCKET}
+      path: gateway
+      endpoint: ${BACKUP_ENDPOINT}
+      region: ${BACKUP_REGION}
+      access-key-id: ${BACKUP_KEY_ID}
+      secret-access-key: ${BACKUP_KEY}
+      force-path-style: true
+      sync-interval: 5s

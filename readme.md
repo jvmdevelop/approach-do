@@ -55,6 +55,7 @@ cd gateway && cargo run --release -- user add --clinic clinic-1 --role doctor --
 | `GATEWAY_DEMO_CLINIC` | название тестовой клиники с вымышленными данными, пусто - выключена |
 | `GATEWAY_DOCTORS` | врачи, которых шлюз создаёт при запуске: `"clinic-1:логин:пароль"` через `;`, пароль от 8 символов |
 | `GATEWAY_PATIENTS` | то же для пациентов, логин - телефон: `"clinic-1:77001234567:пароль"` |
+| `BACKUP_BUCKET`, `BACKUP_ENDPOINT`, `BACKUP_REGION`, `BACKUP_KEY_ID`, `BACKUP_KEY` | S3-хранилище для копии базы: при старте контейнера шлюз восстанавливает её оттуда. Пусто - без копии |
 | `GATEWAY_BIND`, `GATEWAY_DB` | адрес шлюза и файл базы |
 
 Вход в тестовую клинику: врач `isaeva`, пациент `+7 701 000 00 01`, пароль `demo1234`.
