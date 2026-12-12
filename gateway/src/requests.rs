@@ -289,6 +289,7 @@ pub async fn slots(
             .filter_map(|r| Some((r["timefrom"].as_i64()?, r["timeto"].as_i64()?)))
             .collect();
         busy.extend(state.store.busy_requests(clinic, staff_id, day)?);
+        busy.extend(with_travel(&elsewhere(state, clinic, staff_id, day).await));
         let earliest = if day == today { unix_now() - day } else { 0 };
         let free = free_slots(&shifts_for(&worktime, day, today), &busy, duration, earliest);
         if !free.is_empty() {
@@ -310,6 +311,93 @@ pub async fn slots(
         "slots": free.iter().map(|(from, to)| json!({ "from": from, "to": to, "from_time": hm(*from), "to_time": hm(*to) })).collect::<Vec<_>>(),
         "available_dates": days.iter().map(|(day, _)| iso_day(*day)).collect::<Vec<_>>(),
     }))
+}
+
+pub const TRAVEL: i64 = 30 * 60;
+
+pub struct Elsewhere {
+    pub clinic: String,
+    pub from: i64,
+    pub to: i64,
+}
+
+pub async fn elsewhere(state: &AppState, clinic: &str, master_id: u64, day: i64) -> Vec<Elsewhere> {
+    let links = state.store.linked_doctors(clinic, master_id).unwrap_or_else(|error| {
+        tracing::warn!(%error, "doctor links unavailable");
+        Vec::new()
+    });
+    let mut busy = Vec::new();
+    for (other, person) in links {
+        let mut times: Vec<(i64, i64)> = match journal(state, &other).await {
+            Ok(records) => rows(&records)
+                .filter(|r| {
+                    r["master_id"].as_u64() == Some(person)
+                        && r["day"].as_i64() == Some(day)
+                        && r["rec_status"].as_i64() != Some(0)
+                })
+                .filter_map(|r| Some((r["timefrom"].as_i64()?, r["timeto"].as_i64()?)))
+                .collect(),
+            Err(_) => {
+                tracing::warn!(clinic = other, "linked clinic journal unavailable");
+                Vec::new()
+            }
+        };
+        times.extend(state.store.busy_requests(&other, person, day).unwrap_or_default());
+        busy.extend(times.into_iter().map(|(from, to)| Elsewhere {
+            clinic: other.clone(),
+            from,
+            to,
+        }));
+    }
+    busy.sort_by_key(|b| b.from);
+    busy
+}
+
+fn with_travel(busy: &[Elsewhere]) -> Vec<(i64, i64)> {
+    busy.iter().map(|b| (b.from - TRAVEL, b.to + TRAVEL)).collect()
+}
+
+fn clashes(busy: &[(i64, i64)], from: i64, to: i64) -> bool {
+    busy.iter().any(|(start, end)| from < *end && to > *start)
+}
+
+pub async fn drop_elsewhere(state: &AppState, clinic: &str, master_id: u64, availability: &mut Value) {
+    let Some(day) = availability["date_ts"].as_i64() else {
+        return;
+    };
+    let busy = with_travel(&elsewhere(state, clinic, master_id, day).await);
+    if busy.is_empty() {
+        return;
+    }
+    let slots: Vec<Value> = rows(&availability["slots"])
+        .filter(|s| match (s["from"].as_i64(), s["to"].as_i64()) {
+            (Some(from), Some(to)) => !clashes(&busy, from, to),
+            _ => true,
+        })
+        .cloned()
+        .collect();
+    availability["slots"] = json!(slots);
+}
+
+pub async fn ensure_free_elsewhere(state: &AppState, b: &Booking<'_>) -> AppResult<()> {
+    let day = almaty_midnight(b.day);
+    let busy = with_travel(&elsewhere(state, b.clinic, b.master_id, day).await);
+    if busy.is_empty() {
+        return Ok(());
+    }
+    let ids = parse_ids(b.service_ids);
+    let duration: i64 = services(state, b.clinic, b.branch_id)
+        .await?
+        .iter()
+        .filter(|s| s["id"].as_u64().is_some_and(|id| ids.contains(&id)))
+        .filter_map(|s| s["duration"].as_i64())
+        .sum();
+    let minutes = |range: std::ops::Range<usize>| b.time_from.get(range).and_then(|v| v.parse::<i64>().ok());
+    let from = minutes(0..2).unwrap_or(0) * 3600 + minutes(3..5).unwrap_or(0) * 60;
+    if clashes(&busy, from, from + duration.max(15 * 60)) {
+        return Err(AppError::Conflict("doctor_elsewhere"));
+    }
+    Ok(())
 }
 
 pub struct Booking<'a> {

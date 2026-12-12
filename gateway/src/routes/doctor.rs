@@ -19,7 +19,7 @@ use super::{
 use crate::{
     auth,
     error::{AppError, AppResult},
-    requests::almaty_midnight,
+    requests::{self, almaty_midnight},
     state::{AppState, CurrentUser, query},
     store::{NewUser, Role, User, is_local},
 };
@@ -81,7 +81,21 @@ async fn schedule(
             MIN * 5,
         )
         .await?;
-    Ok(Json(json!({ "records": records, "worktime": worktime })))
+    let name = |id: &str| state.clinics.get(id).map_or_else(|| id.to_owned(), |c| c.name.clone());
+    let elsewhere: Vec<Value> = requests::elsewhere(&state, &user.clinic, user.person_id, almaty_midnight(&q.day))
+        .await
+        .into_iter()
+        .map(|b| json!({ "clinic": name(&b.clinic), "timefrom": b.from, "timeto": b.to }))
+        .collect();
+    let linked: Vec<String> = state
+        .store
+        .linked_doctors(&user.clinic, user.person_id)?
+        .iter()
+        .map(|(clinic, _)| name(clinic))
+        .collect();
+    Ok(Json(
+        json!({ "records": records, "worktime": worktime, "elsewhere": elsewhere, "linked": linked, "travel": requests::TRAVEL }),
+    ))
 }
 
 pub(super) async fn doctor_journal(state: &AppState, user: &User) -> AppResult<Value> {

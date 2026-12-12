@@ -18,7 +18,7 @@ pub fn protocol_sink() -> Option<Arc<dyn ProtocolSink>> {
 }
 
 pub async fn send_protocols(state: &AppState, sink: &dyn ProtocolSink) -> rusqlite::Result<()> {
-    for clinic in state.clinics.list().iter().filter(|c| c.id != demo::CLINIC_ID) {
+    for clinic in state.clinics.list().iter().filter(|c| !demo::is_demo(&c.id)) {
         let Some(client) = state.clinics.client(&clinic.id) else {
             continue;
         };

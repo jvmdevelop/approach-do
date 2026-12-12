@@ -555,8 +555,8 @@ async fn demo_clinic_books_persists_and_stays_separate() {
     let file = dir.path().join("demo.json");
     let start = || async {
         let store = Store::in_memory().unwrap();
-        demo::seed_users(&store).unwrap();
-        let (clinic, client) = demo::start("Тест", file.clone()).await.unwrap();
+        demo::seed_users(&store, &demo::DARIA).unwrap();
+        let (clinic, client) = demo::start(&demo::DARIA, "Тест", file.clone()).await.unwrap();
         spawn(app(
             AppState::new(Clinics::from_clients(vec![(clinic, client)]), store, None),
             &[],
@@ -639,8 +639,10 @@ async fn patient_confirms_visit_and_doctor_sees_it() {
     use mydoc_gateway::demo;
     let dir = tempfile::tempdir().unwrap();
     let store = Store::in_memory().unwrap();
-    demo::seed_users(&store).unwrap();
-    let (clinic, client) = demo::start("Тест", dir.path().join("demo.json")).await.unwrap();
+    demo::seed_users(&store, &demo::DARIA).unwrap();
+    let (clinic, client) = demo::start(&demo::DARIA, "Тест", dir.path().join("demo.json"))
+        .await
+        .unwrap();
     let base = spawn(app(
         AppState::new(Clinics::from_clients(vec![(clinic, client)]), store, None),
         &[],
@@ -860,8 +862,10 @@ async fn patient_moves_own_visit_in_the_clinic_system() {
     use mydoc_gateway::{demo, requests};
     let dir = tempfile::tempdir().unwrap();
     let store = Store::in_memory().unwrap();
-    demo::seed_users(&store).unwrap();
-    let (clinic, client) = demo::start("Тест", dir.path().join("demo.json")).await.unwrap();
+    demo::seed_users(&store, &demo::DARIA).unwrap();
+    let (clinic, client) = demo::start(&demo::DARIA, "Тест", dir.path().join("demo.json"))
+        .await
+        .unwrap();
     let clinics = Clinics::from_clients(vec![(clinic, client)]);
     let base = spawn(app(AppState::new(clinics, store, None), &[])).await;
     let http = reqwest::Client::new();
@@ -955,4 +959,88 @@ async fn patient_moves_own_visit_in_the_clinic_system() {
         let path = format!("/api/doctor/patients/{id}");
         assert_eq!(send(Method::GET, &path, doctor, json!(null)).await.0, 200);
     }
+}
+
+#[tokio::test]
+async fn linked_doctor_is_not_booked_in_two_clinics_at_once() {
+    use mydoc_gateway::{
+        demo,
+        requests::{DAY, is_sunday, iso_day, today},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::in_memory().unwrap();
+    let mut clinics = Vec::new();
+    for (profile, file) in [(&demo::DARIA, "a.json"), (&demo::SUNKAR, "b.json")] {
+        demo::seed_users(&store, profile).unwrap();
+        clinics.push(demo::start(profile, profile.id, dir.path().join(file)).await.unwrap());
+    }
+    let base = spawn(app(AppState::new(Clinics::from_clients(clinics), store, None), &[])).await;
+    let http = reqwest::Client::new();
+    let login = async |clinic: &str, role: &str, login: &str| {
+        let body: Value = http
+            .post(format!("{base}/api/auth/login"))
+            .json(&json!({ "clinic": clinic, "role": role, "login": login, "password": demo::PASSWORD }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        body["token"].as_str().unwrap().to_owned()
+    };
+    let slots = async |clinic: &str, day: &str| -> Vec<String> {
+        let body: Value = http
+            .get(format!(
+                "{base}/api/public/{clinic}/booking/slots?branch_id=2&service_ids=1005&staff_id=2002&date={day}"
+            ))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        body["slots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["from_time"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let book = async |token: &str, day: &str, time: &str| {
+        http.post(format!("{base}/api/me/appointments"))
+            .bearer_auth(token)
+            .json(&json!({ "branch_id": 2, "master_id": 2002, "service_ids": "1005", "day": day, "time_from": time }))
+            .send()
+            .await
+            .unwrap()
+    };
+    let working = |day: i64| if is_sunday(day) { day + DAY } else { day };
+    let later = iso_day(working(today() + 4 * DAY));
+    let patient = login("demo", "patient", "77010000001").await;
+
+    assert!(slots("demo-2", &later).await.contains(&"10:30".to_owned()));
+    assert_eq!(book(&patient, &later, "10:00").await.status(), 200);
+    let sunkar = slots("demo-2", &later).await;
+    assert!(!sunkar.contains(&"10:00".to_owned()) && !sunkar.contains(&"10:30".to_owned()));
+    assert!(sunkar.contains(&"11:00".to_owned()));
+
+    let tomorrow = iso_day(working(today() + DAY));
+    assert!(!slots("demo", &tomorrow).await.contains(&"16:00".to_owned()));
+    let clash = book(&patient, &tomorrow, "16:00").await;
+    assert_eq!(clash.status(), 409);
+    assert_eq!(clash.json::<Value>().await.unwrap()["error"], "doctor_elsewhere");
+
+    let doctor = login("demo", "doctor", "li").await;
+    let schedule: Value = http
+        .get(format!("{base}/api/doctor/schedule?day={tomorrow}"))
+        .bearer_auth(&doctor)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(schedule["linked"], json!(["demo-2"]));
+    assert_eq!(schedule["elsewhere"][0]["clinic"], "demo-2");
+    assert_eq!(schedule["elsewhere"][0]["timefrom"], 16 * 3600);
 }

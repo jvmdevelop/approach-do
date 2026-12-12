@@ -172,6 +172,7 @@ async fn move_visit(
         let checked = requests::check(&state, &booking).await?;
         requests::reschedule(&state, &booking, &checked, id)?
     } else {
+        requests::ensure_free_elsewhere(&state, &target.booking(&user.clinic)).await?;
         let moved = state
             .client(&user.clinic)?
             .patch(&format!("appointments/{id}"), target.change())
@@ -205,6 +206,7 @@ pub(super) async fn book_visit(state: &AppState, user: &User, body: &VisitBody) 
             .await?
             .is_some();
     let created = if online {
+        requests::ensure_free_elsewhere(state, &body.booking(&user.clinic)).await?;
         let mut payload = body.payload(state, &user.clinic).await?;
         payload["cl_id"] = json!(user.person_id);
         let created = state.client(&user.clinic)?.post("appointments", payload).await;

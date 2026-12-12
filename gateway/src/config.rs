@@ -64,6 +64,7 @@ pub struct Config {
     pub demo_clinic: Option<String>,
     pub doctors: Vec<AccountSeed>,
     pub patients: Vec<AccountSeed>,
+    pub doctor_links: Vec<Vec<(String, u64)>>,
 }
 
 impl Config {
@@ -96,6 +97,9 @@ impl Config {
             doctors: var("GATEWAY_DOCTORS")
                 .map(|value| parse_accounts(&value))
                 .unwrap_or_default(),
+            doctor_links: var("GATEWAY_DOCTOR_LINKS")
+                .map(|value| parse_links(&value))
+                .unwrap_or_default(),
         }
     }
 }
@@ -126,6 +130,22 @@ pub fn parse_accounts(value: &str) -> Vec<AccountSeed> {
         .collect()
 }
 
+pub fn parse_links(value: &str) -> Vec<Vec<(String, u64)>> {
+    value
+        .split(';')
+        .map(|group| {
+            group
+                .split('=')
+                .filter_map(|member| {
+                    let (clinic, id) = member.trim().split_once(':')?;
+                    Some((clinic.trim().to_owned(), id.trim().parse().ok()?))
+                })
+                .collect::<Vec<_>>()
+        })
+        .filter(|group| group.len() > 1)
+        .collect()
+}
+
 pub fn parse_clinics(value: &str) -> Vec<(String, String)> {
     value
         .split(';')
@@ -150,6 +170,14 @@ mod tests {
                 login: "ivanov".into(),
                 password: "long:pass".into()
             }]
+        );
+    }
+
+    #[test]
+    fn parses_doctor_links_and_skips_single_clinic_groups() {
+        assert_eq!(
+            parse_links("clinic-1:15 = clinic-2:8; clinic-1:3; clinic-2:x=clinic-3:4"),
+            vec![vec![("clinic-1".to_owned(), 15), ("clinic-2".to_owned(), 8)]]
         );
     }
 

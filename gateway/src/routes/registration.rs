@@ -133,6 +133,7 @@ async fn book_request(state: &AppState, body: &RegisterBody, applicant: &Applica
 
 async fn book_online(state: &AppState, body: &RegisterBody, applicant: &Applicant) -> AppResult<Value> {
     let client = state.client(&body.clinic)?;
+    requests::ensure_free_elsewhere(state, &body.visit.booking(&body.clinic)).await?;
     let mut payload = body.visit.payload(state, &body.clinic).await?;
     payload["cl_name"] = json!(applicant.fio);
     payload["cl_dob"] = json!(applicant.dob);

@@ -44,9 +44,19 @@ async fn run(config: Config, args: &[String]) -> Result<(), String> {
     let mut clinics = Clinics::from_entries(&config.base_url, config.entries.clone()).map_err(|e| e.to_string())?;
     let store = Store::open(&config.database).map_err(|e| format!("database {}: {e}", config.database.display()))?;
     if let Some(name) = &config.demo_clinic {
-        let (clinic, client) = demo::start(name, config.database.with_file_name("demo-clinic.json")).await?;
-        clinics.add(clinic, client);
-        demo::seed_users(&store).map_err(|e| e.to_string())?;
+        let second = config.database.with_file_name("demo-clinic-2.json");
+        for (profile, name, path) in [
+            (
+                &demo::DARIA,
+                name.as_str(),
+                config.database.with_file_name("demo-clinic.json"),
+            ),
+            (&demo::SUNKAR, demo::SUNKAR_NAME, second),
+        ] {
+            let (clinic, client) = demo::start(profile, name, path).await?;
+            clinics.add(clinic, client);
+            demo::seed_users(&store, profile).map_err(|e| e.to_string())?;
+        }
     }
     let state = AppState::new(clinics, store, config.source_id);
     match args.first().map(String::as_str) {
@@ -66,6 +76,20 @@ async fn run(config: Config, args: &[String]) -> Result<(), String> {
 }
 
 async fn seed_accounts(state: &AppState, config: &Config) {
+    for group in &config.doctor_links {
+        let person = group
+            .iter()
+            .map(|(clinic, id)| format!("{clinic}:{id}"))
+            .collect::<Vec<_>>()
+            .join("=");
+        for (clinic, id) in group {
+            if state.clinics.get(clinic).is_none() {
+                tracing::warn!(clinic, "doctor link names an unknown clinic");
+            } else if let Err(error) = state.store.link_doctor(&person, clinic, *id) {
+                tracing::warn!(clinic, %error, "doctor link was not saved");
+            }
+        }
+    }
     let doctors = config.doctors.iter().map(|seed| (Role::Doctor, seed));
     let patients = config.patients.iter().map(|seed| (Role::Patient, seed));
     for (role, seed) in doctors.chain(patients) {

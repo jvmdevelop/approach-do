@@ -166,6 +166,12 @@ CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+CREATE TABLE IF NOT EXISTS doctor_links (
+  clinic TEXT NOT NULL,
+  person_id INTEGER NOT NULL,
+  person TEXT NOT NULL,
+  PRIMARY KEY (clinic, person_id)
+);
 ";
 
 const AUDIT_REPEAT: i64 = 600;
@@ -386,6 +392,26 @@ impl Store {
         let mut statement = db.prepare("SELECT timefrom, timeto FROM requests WHERE clinic = ?1 AND master_id = ?2 AND day = ?3 AND rec_status = 1")?;
         let rows = statement.query_map(params![clinic, master_id as i64, day], |row| {
             Ok((row.get(0)?, row.get(1)?))
+        })?;
+        rows.collect()
+    }
+
+    pub fn link_doctor(&self, person: &str, clinic: &str, person_id: u64) -> rusqlite::Result<()> {
+        let db = self.db.lock().expect("db lock");
+        db.execute(
+            "INSERT INTO doctor_links (clinic, person_id, person) VALUES (?1, ?2, ?3) ON CONFLICT (clinic, person_id) DO UPDATE SET person = excluded.person",
+            params![clinic, person_id as i64, person],
+        )?;
+        Ok(())
+    }
+
+    pub fn linked_doctors(&self, clinic: &str, person_id: u64) -> rusqlite::Result<Vec<(String, u64)>> {
+        let db = self.db.lock().expect("db lock");
+        let mut statement = db.prepare(
+            "SELECT other.clinic, other.person_id FROM doctor_links me JOIN doctor_links other ON other.person = me.person AND other.clinic <> me.clinic WHERE me.clinic = ?1 AND me.person_id = ?2 ORDER BY other.clinic",
+        )?;
+        let rows = statement.query_map(params![clinic, person_id as i64], |row| {
+            Ok((row.get(0)?, row.get::<_, i64>(1)? as u64))
         })?;
         rows.collect()
     }

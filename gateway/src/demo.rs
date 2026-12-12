@@ -32,7 +32,40 @@ const NEW_PATIENTS: u64 = 3100;
 const NEW_RECORDS: u64 = 4100;
 const HOUR: i64 = 3600;
 const IDLE: i64 = 15 * 60;
-const SHIFTS: [(i64, i64); 2] = [(9 * HOUR, 13 * HOUR), (14 * HOUR, 18 * HOUR)];
+
+pub struct Profile {
+    pub id: &'static str,
+    branches: &'static [(u64, &'static str, &'static str)],
+    staff: &'static [u64],
+    shifts: &'static [(i64, i64)],
+    main: bool,
+}
+
+pub const DARIA: Profile = Profile {
+    id: CLINIC_ID,
+    branches: &[
+        (1, "Дария, Кабанбай батыра 15", "Кабанбай батыра 15"),
+        (2, "Дария, Мангилик Ел 20", "Мангилик Ел 20"),
+    ],
+    staff: &[2001, 2002, 2003],
+    shifts: &[(9 * HOUR, 13 * HOUR), (14 * HOUR, 18 * HOUR)],
+    main: true,
+};
+
+pub const SUNKAR: Profile = Profile {
+    id: "demo-2",
+    branches: &[(2, "Сункар, Достык 5", "Достык 5")],
+    staff: &[2002],
+    shifts: &[(10 * HOUR, 14 * HOUR), (16 * HOUR, 20 * HOUR)],
+    main: false,
+};
+
+pub const LINKED_DOCTOR: u64 = 2002;
+pub const SUNKAR_NAME: &str = "Клиника Сункар (тестовая)";
+
+pub fn is_demo(clinic: &str) -> bool {
+    clinic == DARIA.id || clinic == SUNKAR.id
+}
 
 struct Service {
     id: u64,
@@ -126,19 +159,21 @@ impl Saved {
 }
 
 struct Demo {
+    profile: &'static Profile,
     path: PathBuf,
     saved: Mutex<Saved>,
 }
 
 type Reply = Result<Value, &'static str>;
 
-pub async fn start(name: &str, path: PathBuf) -> Result<(Clinic, MyDocClient), String> {
+pub async fn start(profile: &'static Profile, name: &str, path: PathBuf) -> Result<(Clinic, MyDocClient), String> {
     let saved = match std::fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Saved::default(),
         Err(error) => return Err(format!("{}: {error}", path.display())),
     };
     let router = Router::new().fallback(handle).with_state(Arc::new(Demo {
+        profile,
         path,
         saved: Mutex::new(saved),
     }));
@@ -151,18 +186,18 @@ pub async fn start(name: &str, path: PathBuf) -> Result<(Clinic, MyDocClient), S
         MyDocClient::with_interval(&format!("http://{address}"), "demo", Duration::ZERO).map_err(|e| e.to_string())?;
     Ok((
         Clinic {
-            id: CLINIC_ID.to_owned(),
+            id: profile.id.to_owned(),
             name: name.to_owned(),
         },
         client,
     ))
 }
 
-pub fn seed_users(store: &Store) -> rusqlite::Result<()> {
+pub fn seed_users(store: &Store, profile: &Profile) -> rusqlite::Result<()> {
     let seed = |role, login: &str, person_id, name: &str, branch_id| {
-        if store.find_user(CLINIC_ID, role, login)?.is_none() {
+        if store.find_user(profile.id, role, login)?.is_none() {
             store.insert_user(NewUser {
-                clinic: CLINIC_ID,
+                clinic: profile.id,
                 role,
                 login,
                 person_id,
@@ -173,8 +208,14 @@ pub fn seed_users(store: &Store) -> rusqlite::Result<()> {
         }
         Ok::<_, rusqlite::Error>(())
     };
-    for (id, login, name, _) in STAFF {
-        seed(Role::Doctor, login, id, name, None)?;
+    for (id, login, name, _) in STAFF.iter().filter(|(id, ..)| profile.staff.contains(id)) {
+        seed(Role::Doctor, login, *id, name, None)?;
+    }
+    if profile.staff.contains(&LINKED_DOCTOR) {
+        store.link_doctor("demo:li", profile.id, LINKED_DOCTOR)?;
+    }
+    if !profile.main {
+        return Ok(());
     }
     seed(
         Role::Patient,
@@ -231,12 +272,6 @@ fn detail(service: &Service, index: usize) -> Value {
     json!({ "detail_id": index + 1, "service_id": service.id, "cost": service.cost, "serv_cost": service.cost, "duration": service.duration, "detail_status": 1 })
 }
 
-fn chosen(ids: &str) -> Vec<&'static Service> {
-    ids.split(',')
-        .filter_map(|id| SERVICES.iter().find(|s| s.id.to_string() == id))
-        .collect()
-}
-
 fn set_time(record: &mut Value, (day, from, to): (i64, i64, i64)) {
     record["day"] = json!(day);
     record["timefrom"] = json!(from);
@@ -266,7 +301,7 @@ fn overlaps(records: &[Value], doctor: &Value, day: i64, from: i64, to: i64) -> 
     })
 }
 
-fn seed_records() -> Vec<Value> {
+fn seed_records(profile: &Profile) -> Vec<Value> {
     let day = today();
     let record = |id: u64, patient: u64, service: &Service, day: i64, from: i64, status: u8| {
         json!({
@@ -275,6 +310,16 @@ fn seed_records() -> Vec<Value> {
         })
     };
     let soon = working_day(day + 2 * DAY);
+    if !profile.main {
+        return vec![record(
+            4501,
+            FIRST_PATIENT + 1,
+            &SERVICES[4],
+            working_day(day + DAY),
+            16 * HOUR,
+            1,
+        )];
+    }
     vec![
         record(4001, FIRST_PATIENT, &SERVICES[1], soon, 10 * HOUR, 4),
         record(4002, FIRST_PATIENT, &SERVICES[0], day - 14 * DAY, 11 * HOUR, 2),
@@ -285,9 +330,23 @@ fn seed_records() -> Vec<Value> {
 }
 
 impl Demo {
+    fn services(&self) -> impl Iterator<Item = &'static Service> + '_ {
+        SERVICES.iter().filter(|s| self.profile.staff.contains(&s.doctor))
+    }
+
+    fn staff(&self) -> impl Iterator<Item = &'static (u64, &'static str, &'static str, &'static str)> + '_ {
+        STAFF.iter().filter(|(id, ..)| self.profile.staff.contains(id))
+    }
+
+    fn chosen(&self, ids: &str) -> Vec<&'static Service> {
+        ids.split(',')
+            .filter_map(|id| self.services().find(|s| s.id.to_string() == id))
+            .collect()
+    }
+
     fn records(&self) -> Vec<Value> {
         let saved = self.saved.lock().expect("demo lock");
-        let mut records = seed_records();
+        let mut records = seed_records(self.profile);
         records.extend(saved.records.iter().cloned());
         for record in &mut records {
             let id = record["id"].as_u64().unwrap_or(0);
@@ -303,7 +362,7 @@ impl Demo {
 
     fn heal(&self) -> Result<(), &'static str> {
         let own = |r: &Value| r["patient_id"] == json!(FIRST_PATIENT);
-        let seeds: Vec<Value> = seed_records().into_iter().filter(|r| own(r)).collect();
+        let seeds: Vec<Value> = seed_records(self.profile).into_iter().filter(|r| own(r)).collect();
         let seed_ids: Vec<u64> = seeds.iter().filter_map(|r| r["id"].as_u64()).collect();
         let booked = |saved: &Saved| -> Vec<u64> {
             saved
@@ -403,19 +462,16 @@ impl Demo {
         let get = |key: &str| q.get(key).map(String::as_str).unwrap_or_default();
         let branch = || get("branch_id").parse::<u64>().unwrap_or(0);
         match path {
-            "branches" => json!([
-                { "id": 1, "name": "Дария, Кабанбай батыра 15", "short_name": "Кабанбай батыра 15", "director": null, "bin": null },
-                { "id": 2, "name": "Дария, Мангилик Ел 20", "short_name": "Мангилик Ел 20", "director": null, "bin": null },
-            ]),
+            "branches" => self.profile.branches.iter().map(|(id, name, short)| json!({ "id": id, "name": name, "short_name": short, "director": null, "bin": null })).collect(),
             "countries" => json!([{ "id": 1, "code": "KZ", "name": "Казахстан", "prefix": "7" }]),
             "patientsources" => json!([{ "id": 1, "name": "Мобильное приложение" }]),
             "servicecategories" => json!([
                 { "id": 11, "branch_id": 1, "name": "Терапия" }, { "id": 12, "branch_id": 1, "name": "УЗИ" }, { "id": 13, "branch_id": 2, "name": "Кардиология" },
-            ]),
-            "services" => select(SERVICES.iter().map(|s| json!({ "id": s.id, "branch_id": s.branch, "cat_id": s.category, "name": s.name, "cost": s.cost, "duration": s.duration, "status": 1, "isonline": 1 })).collect(), q, &["branch_id"]),
-            "users" => select(STAFF.iter().map(|(id, login, name, _)| json!({ "id": id, "username": login, "fullname": name })).collect(), q, &["id", "username"]),
-            "positions" => STAFF.iter().map(|(id, _, _, position)| json!({ "id": id, "name": position })).collect(),
-            "userpositions" => STAFF.iter().map(|(id, ..)| json!({ "user_id": id, "pos_id": id })).collect(),
+            ]).as_array().into_iter().flatten().filter(|c| self.profile.branches.iter().any(|(id, ..)| c["branch_id"] == json!(id))).cloned().collect(),
+            "services" => select(self.services().map(|s| json!({ "id": s.id, "branch_id": s.branch, "cat_id": s.category, "name": s.name, "cost": s.cost, "duration": s.duration, "status": 1, "isonline": 1 })).collect(), q, &["branch_id"]),
+            "users" => select(self.staff().map(|(id, login, name, _)| json!({ "id": id, "username": login, "fullname": name })).collect(), q, &["id", "username"]),
+            "positions" => self.staff().map(|(id, _, _, position)| json!({ "id": id, "name": position })).collect(),
+            "userpositions" => self.staff().map(|(id, ..)| json!({ "user_id": id, "pos_id": id })).collect(),
             "patients" => select(self.patients(), q, &["id", "iin", "phone", "fio"]),
             "journal" => {
                 let mut q = q.clone();
@@ -427,11 +483,12 @@ impl Demo {
             "worktime" => {
                 let day = get("day").parse().unwrap_or(0);
                 let doctor = get("doc_id").parse::<u64>().unwrap_or(0);
-                match SERVICES.iter().find(|s| s.doctor == doctor).filter(|_| !is_sunday(day)) {
-                    Some(service) => SHIFTS.iter().enumerate().map(|(i, (from, to))| json!({ "id": i + 1, "branch_id": service.branch, "day": day, "time_from": from, "time_to": to, "doc_id": doctor, "user_id": 0 })).collect(),
+                match self.services().find(|s| s.doctor == doctor).filter(|_| !is_sunday(day)) {
+                    Some(service) => self.profile.shifts.iter().enumerate().map(|(i, (from, to))| json!({ "id": i + 1, "branch_id": service.branch, "day": day, "time_from": from, "time_to": to, "doc_id": doctor, "user_id": 0 })).collect(),
                     None => json!([]),
                 }
             }
+            "patientseeing" | "journalpayments" if !self.profile.main => json!([]),
             "patientseeing" => select(vec![json!({
                 "id": 5001, "patient_id": FIRST_PATIENT, "user_id": 2001, "create_date": today() - 14 * DAY + 11 * HOUR + 1500, "status": 1, "branch_id": 1,
                 "details": [
@@ -455,15 +512,15 @@ impl Demo {
                     .collect()
             }
             "bookingservices" => {
-                let services: Vec<Value> = SERVICES.iter().filter(|s| s.branch == branch()).map(|s| json!({
+                let services: Vec<Value> = self.services().filter(|s| s.branch == branch()).map(|s| json!({
                     "id": s.id, "cat_id": s.category, "branch_id": s.branch, "name": s.name, "cost": s.cost, "minCost": s.cost, "maxCost": s.cost,
                     "duration": s.duration, "slots_count": 1, "first_date": null,
                 })).collect();
                 json!({ "categories": select(self.read("servicecategories", q).as_array().cloned().unwrap_or_default(), q, &["branch_id"]), "services": services })
             }
             "bookingstaff" => {
-                let services = chosen(get("service_ids"));
-                STAFF.iter()
+                let services = self.chosen(get("service_ids"));
+                self.staff()
                     .filter(|(id, ..)| !services.is_empty() && services.iter().all(|s| s.doctor == *id && s.branch == branch()))
                     .map(|(id, _, name, position)| json!({
                         "id": id, "fullname": name, "position": position, "photo": null, "reviews_count": 0, "rating": null,
@@ -471,7 +528,7 @@ impl Demo {
                     }))
                     .collect()
             }
-            "bookingavailability" => self.availability(&chosen(get("service_ids")), get("staff_id").parse().unwrap_or(0), get("datetime")),
+            "bookingavailability" => self.availability(&self.chosen(get("service_ids")), get("staff_id").parse().unwrap_or(0), get("datetime")),
             _ => json!([]),
         }
     }
@@ -487,7 +544,7 @@ impl Demo {
         if !in_range || is_sunday(day) || duration <= 0 {
             Vec::new()
         } else {
-            free_slots(&SHIFTS, &busy, duration, earliest)
+            free_slots(self.profile.shifts, &busy, duration, earliest)
         }
     }
 
@@ -546,7 +603,7 @@ impl Demo {
         ) else {
             return Err("Неверный запрос");
         };
-        let services = chosen(ids);
+        let services = self.chosen(ids);
         if services.is_empty() || services.iter().any(|s| s.doctor != doctor || s.branch != branch) {
             return Err("Врач не оказывает эту услугу");
         }
@@ -612,7 +669,7 @@ impl Demo {
             .ok_or("Запись не найдена")?;
         records.retain(|r| r["id"] != json!(id));
         let day = almaty_midnight(date);
-        let duration: i64 = chosen(ids).iter().map(|s| s.duration).sum();
+        let duration: i64 = self.chosen(ids).iter().map(|s| s.duration).sum();
         let (from, to) = self
             .free(&records, doctor, day, duration)
             .into_iter()
@@ -656,6 +713,7 @@ mod tests {
 
     fn demo(name: &str) -> Demo {
         Demo {
+            profile: &DARIA,
             path: std::env::temp_dir().join(format!("mydoc-demo-{name}-{}.json", std::process::id())),
             saved: Mutex::new(Saved::default()),
         }
