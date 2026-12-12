@@ -71,6 +71,7 @@ export const en: Messages = {
   errors: {
     visit_closed: "This visit has already passed or been cancelled",
     slot_taken: "This time is already taken. Choose another one",
+    doctor_elsewhere: "The doctor sees patients in another clinic at this time. Choose another time",
     invalid_credentials: "Wrong phone, login or password",
     too_many_attempts: "Too many attempts. Try again in 5 minutes",
     account_exists: "An account with this phone already exists. Sign in with your password",
@@ -320,6 +321,9 @@ export const en: Messages = {
     cancelled: "Booking cancelled",
   },
   doctor: {
+    elsewhere: "Visit in another clinic, patients of this clinic cannot book this time",
+    linked:
+      "Your schedule is checked against: {{clinics}}. Patients cannot book you while you are in another clinic, plus {{minutes}} minutes to get there.",
     searchPatient: "Search by name",
     notFound: "No one found",
     noPatients: "No patients yet",

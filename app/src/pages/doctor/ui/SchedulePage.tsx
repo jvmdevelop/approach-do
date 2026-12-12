@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Box, Card, CardActionArea, Stack, Typography, alpha, useTheme } from "@mui/material";
+import { Alert, Box, Card, CardActionArea, Stack, Typography, alpha, useTheme } from "@mui/material";
+import SyncAltRoundedIcon from "@mui/icons-material/SyncAltRounded";
 import { useTranslation } from "react-i18next";
 import { api } from "../../../shared/api/gateway";
-import type { JournalRecord } from "../../../shared/api/types";
+import type { BusyElsewhere, JournalRecord } from "../../../shared/api/types";
 import { absoluteTime, almatyToday, formatTime, isoDay } from "../../../shared/lib/format";
 import { durationLabel } from "../../../shared/lib/calendar";
 import { useResource } from "../../../shared/lib/useResource";
@@ -16,18 +17,31 @@ const MIN_GAP = 15 * 60;
 
 type Item =
   | { kind: "visit"; from: number; to: number; record: JournalRecord }
+  | { kind: "elsewhere"; from: number; to: number; clinic: string }
   | { kind: "free"; from: number; to: number }
   | { kind: "now"; from: number };
 
-function buildTimeline(records: JournalRecord[], shifts: { from: number; to: number }[], now: number | null): Item[] {
-  const visits = records
-    .map((record) => ({
+function buildTimeline(
+  day: number,
+  records: JournalRecord[],
+  elsewhere: BusyElsewhere[],
+  shifts: { from: number; to: number }[],
+  now: number | null,
+): Item[] {
+  const visits: Exclude<Item, { kind: "now" }>[] = [
+    ...records.map((record) => ({
       kind: "visit" as const,
       record,
       from: absoluteTime(record.day, record.timefrom),
       to: absoluteTime(record.day, record.timeto),
-    }))
-    .sort((a, b) => a.from - b.from);
+    })),
+    ...elsewhere.map((busy) => ({
+      kind: "elsewhere" as const,
+      clinic: busy.clinic,
+      from: absoluteTime(day, busy.timefrom),
+      to: absoluteTime(day, busy.timeto),
+    })),
+  ].sort((a, b) => a.from - b.from);
   const items: Item[] = [];
   const addFree = (from: number, to: number) => {
     for (const shift of shifts) {
@@ -83,7 +97,9 @@ export function SchedulePage({
     .map((w) => ({ from: absoluteTime(day, w.time_from), to: absoluteTime(day, w.time_to) }))
     .sort((a, b) => a.from - b.from);
   const hours = shifts.length ? { from: shifts[0].from, to: shifts[shifts.length - 1].to } : null;
-  const timeline = buildTimeline(records, shifts, day === almatyToday() ? now : null);
+  const elsewhere = schedule.data?.elsewhere ?? [];
+  const linked = schedule.data?.linked ?? [];
+  const timeline = buildTimeline(day, records, elsewhere, shifts, day === almatyToday() ? now : null);
   const freeSeconds = timeline.reduce((sum, item) => sum + (item.kind === "free" ? item.to - item.from : 0), 0);
 
   return (
@@ -109,12 +125,21 @@ export function SchedulePage({
         />
       </Box>
 
+      {linked.length > 0 && (
+        <Alert severity="info" icon={<SyncAltRoundedIcon fontSize="small" />} sx={{ mt: 1.5, borderRadius: 3 }}>
+          {t("doctor.linked", {
+            clinics: linked.join(", "),
+            minutes: Math.round((schedule.data?.travel ?? 1800) / 60),
+          })}
+        </Alert>
+      )}
+
       <Box sx={{ mt: 2.5 }}>
         {journal.error && !journal.data ? (
           <ErrorState error={journal.error} onRetry={journal.reload} />
         ) : !journal.data ? (
           <LoadingList rows={3} height={72} />
-        ) : records.length === 0 && !hours ? (
+        ) : records.length === 0 && elsewhere.length === 0 && !hours ? (
           <EmptyState text={t("doctor.noAppointments")} />
         ) : (
           <Stack spacing={1}>
@@ -211,6 +236,30 @@ function TimelineRow({ item, onOpen }: { item: Item; onOpen: (patientId: number)
           <Typography noWrap sx={{ fontSize: 13, color: "text.secondary" }}>
             {t("doctor.until", { time: formatTime(item.to, i18n.language) })} ·{" "}
             {durationLabel(item.to - item.from, i18n.language)}
+          </Typography>
+        </Box>
+      </Stack>
+    );
+  }
+
+  if (item.kind === "elsewhere") {
+    return (
+      <Stack direction="row" sx={{ gap: 1.5 }}>
+        <TimeLabel from={item.from} to={item.to} />
+        <Box
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            borderRadius: 3,
+            px: 1.75,
+            py: 1.25,
+            bgcolor: alpha(theme.palette.text.primary, 0.05),
+            backgroundImage: `repeating-linear-gradient(135deg, transparent 0 8px, ${alpha(theme.palette.text.primary, 0.04)} 8px 16px)`,
+          }}
+        >
+          <Typography sx={{ fontWeight: 650, fontSize: 14.5, lineHeight: 1.3 }}>{item.clinic}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+            {t("doctor.elsewhere")}
           </Typography>
         </Box>
       </Stack>

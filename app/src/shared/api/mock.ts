@@ -347,10 +347,29 @@ function normalizePhone(value: string) {
   return d;
 }
 
+const TRAVEL = 30 * 60;
+
+function linkedClinics(clinic: ClinicData, staffId: number) {
+  return clinic === data[0] && staffId === data[0].users.find((u) => u.username === "akhmetova")?.id ? [data[1]] : [];
+}
+
+function busyElsewhere(clinic: ClinicData, staffId: number, day: number) {
+  const weekday = new Date((day + ALMATY_OFFSET) * 1000).getUTCDay();
+  if (weekday === 0) return [];
+  return linkedClinics(clinic, staffId).map((other) => ({
+    clinic: other.clinic.name,
+    timefrom: 16.5 * 3600,
+    timeto: 18 * 3600,
+  }));
+}
+
 function workingSlots(clinic: ClinicData, staffId: number, day: number, duration: number) {
-  const busy = clinic.journal
-    .filter((r) => r.master_id === staffId && r.rec_status === 1 && r.day === day)
-    .map((r) => [r.timefrom, r.timeto]);
+  const busy = [
+    ...clinic.journal
+      .filter((r) => r.master_id === staffId && r.rec_status === 1 && r.day === day)
+      .map((r) => [r.timefrom, r.timeto]),
+    ...busyElsewhere(clinic, staffId, day).map((b) => [b.timefrom - TRAVEL, b.timeto + TRAVEL]),
+  ];
   const slots = [];
   for (let from = 9 * 3600; from + duration <= 18 * 3600; from += 1800) {
     const to = from + duration;
@@ -677,7 +696,13 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
                 doc_id: me,
               },
             ];
-      return ok({ records, worktime });
+      return ok({
+        records,
+        worktime,
+        elsewhere: busyElsewhere(clinic, me, day),
+        linked: linkedClinics(clinic, me).map((other) => other.clinic.name),
+        travel: TRAVEL,
+      });
     }
     if (path === "/api/doctor/patients")
       return ok(

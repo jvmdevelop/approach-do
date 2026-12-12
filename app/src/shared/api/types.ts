@@ -217,7 +217,15 @@ export type RegisterResult = AuthResult & { password: string; appointment: Creat
 
 export type IssuedPassword = { login: string; password: string };
 
-export type Schedule = { records: JournalRecord[]; worktime: WorkTime[] };
+export type BusyElsewhere = { clinic: string; timefrom: number; timeto: number };
+
+export type Schedule = {
+  records: JournalRecord[];
+  worktime: WorkTime[];
+  elsewhere?: BusyElsewhere[];
+  linked?: string[];
+  travel?: number;
+};
 
 export type StaffName = { id: number; fullname: string };
 
