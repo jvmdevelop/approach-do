@@ -14,8 +14,10 @@ COPY --from=build /src/target/release/mydoc-gateway /usr/local/bin/
 COPY --from=litestream /usr/local/bin/litestream /usr/local/bin/
 COPY litestream.yml /etc/litestream.yml
 COPY start.sh /usr/local/bin/start.sh
+COPY expo-link /srv/expo-link
 RUN useradd --create-home --home-dir /data gateway
 USER gateway
 WORKDIR /data
 ENV GATEWAY_DB=/data/gateway.db
+ENV GATEWAY_EXPO_DIR=/srv/expo-link
 CMD ["sh", "/usr/local/bin/start.sh"]

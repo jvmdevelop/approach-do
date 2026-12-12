@@ -29,7 +29,7 @@ SIGNER := $(lastword $(sort $(wildcard $(SDK)/build-tools/*)))/apksigner
 ADB := $(SDK)/platform-tools/adb
 
 .DEFAULT_GOAL := apk
-.PHONY: apk debug install gateway dev test clean help check-gateway icons mac ios ios-sim ios-prepare check-mac release expo expo-publish
+.PHONY: apk debug install gateway dev test clean help check-gateway icons mac ios ios-sim ios-prepare check-mac release expo expo-link expo-publish
 
 check-gateway:
 	@test -n "$(GATEWAY)" || { echo "Нет сети, укажите адрес: make GATEWAY=http://<ip>:8787"; exit 1; }
@@ -99,6 +99,9 @@ FORCE:
 expo: expo/web/bundle.ts
 	cd expo && npx expo start --tunnel
 
+expo-link: expo/web/bundle.ts
+	cd expo && node link.mjs
+
 expo-publish: expo/web/bundle.ts
 	cd expo && npx eas-cli@latest update --branch production --environment production --message "$$(git log -1 --format=%s)"
 
@@ -131,7 +134,8 @@ help:
 	@echo "make ios       сборка для iPhone в ./mydoc.ipa: make ios TEAM=<Team ID> (только на маке)"
 	@echo "make ios-sim   собрать и открыть в симуляторе iPhone (только на маке)"
 	@echo "make expo      открыть на iPhone через Expo Go, пока включён компьютер"
-	@echo "make expo-publish  опубликовать для Expo Go, компьютер потом не нужен"
+	@echo "make expo-link собрать iPhone-версию для шлюза: ссылка exps://<шлюз>/expo"
+	@echo "make expo-publish  опубликовать для Expo Go через EAS, нужен аккаунт Expo"
 	@echo "make gateway   запустить шлюз на :8787"
 	@echo "make dev       запустить desktop-версию"
 	@echo "make test      тесты шлюза и проверка фронтенда"

@@ -6,7 +6,7 @@
 
 **Android:** скачайте APK из [последнего релиза](https://github.com/jvmdevelop/approach-do/releases/latest), разрешите установку и откройте.
 
-**iPhone:** поставьте [Expo Go](https://apps.apple.com/app/expo-go/id982107779) и наведите камеру на QR.
+**iPhone:** поставьте [Expo Go](https://apps.apple.com/app/expo-go/id982107779) и наведите камеру на QR или вставьте в Expo Go ссылку `exps://mydoc-gateway.onrender.com/expo`. Аккаунт Expo не нужен.
 
 <img src="qr-iphone.png" width="180" alt="QR для iPhone">
 
@@ -53,6 +53,7 @@
 |---|---|
 | `app/` | интерфейс и сборка Android: Tauri 2, React |
 | `expo/` | оболочка для iPhone: Expo SDK 58 |
+| `gateway/expo-link/` | собранная оболочка, шлюз отдаёт её Expo Go по `/expo` |
 | `gateway/` | шлюз: Rust, axum, SQLite |
 
 Нужны Rust, Node.js и pnpm, для Android ещё SDK, NDK и JDK.
@@ -61,7 +62,7 @@
 cp .env.example .env    # токены клиник
 make gateway            # шлюз на :8787
 make                    # APK для Android
-make expo-publish       # обновление для iPhone
+make expo-link          # сборка для iPhone, её раздаёт шлюз
 make test               # проверки
 ```
 
@@ -78,18 +79,6 @@ make test               # проверки
 | `GATEWAY_PATIENTS` | то же для пациентов, логин - телефон: `"clinic-1:77001234567:пароль"` |
 | `BACKUP_BUCKET`, `BACKUP_ENDPOINT`, `BACKUP_REGION`, `BACKUP_KEY_ID`, `BACKUP_KEY` | S3-хранилище для копии базы, пусто - без копии |
 | `GATEWAY_BIND`, `GATEWAY_DB` | адрес шлюза и файл базы |
-
-</details>
-
-<details>
-<summary>Первая публикация для iPhone</summary>
-
-Нужен бесплатный аккаунт Expo.
-
-```sh
-cd expo && npm ci && npx eas-cli@latest login && npx eas-cli@latest init
-npx eas-cli@latest update:configure
-cd .. && make expo-publish
-```
+| `GATEWAY_EXPO_DIR` | папка сборки для Expo Go, по умолчанию `expo-link` |
 
 </details>
