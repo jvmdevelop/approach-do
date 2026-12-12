@@ -31,6 +31,7 @@ const FIRST_PATIENT: u64 = 3001;
 const NEW_PATIENTS: u64 = 3100;
 const NEW_RECORDS: u64 = 4100;
 const HOUR: i64 = 3600;
+const IDLE: i64 = 15 * 60;
 const SHIFTS: [(i64, i64); 2] = [(9 * HOUR, 13 * HOUR), (14 * HOUR, 18 * HOUR)];
 
 struct Service {
@@ -192,6 +193,9 @@ async fn handle(
     body: Bytes,
 ) -> Json<Value> {
     let path = uri.path().trim_matches('/');
+    if let Err(error) = demo.heal() {
+        tracing::warn!(error, "demo patient was not restored");
+    }
     let reply = match (method.as_str(), path.split_once('/')) {
         ("GET", None) => Ok(demo.read(path, &q)),
         ("POST", None) if path == "appointments" => serde_json::from_slice(&body)
@@ -239,6 +243,29 @@ fn set_time(record: &mut Value, (day, from, to): (i64, i64, i64)) {
     record["timeto"] = json!(to);
 }
 
+fn working_day(day: i64) -> i64 {
+    if is_sunday(day) { day + DAY } else { day }
+}
+
+fn follow_up() -> String {
+    let iso = iso_day(working_day(today() + 14 * DAY));
+    format!("{}.{}.{}", &iso[8..10], &iso[5..7], &iso[0..4])
+}
+
+fn patient_of(entry: &Value) -> Option<u64> {
+    serde_json::from_str::<Value>(entry["data"].as_str()?).ok()?["v1"].as_u64()
+}
+
+fn overlaps(records: &[Value], doctor: &Value, day: i64, from: i64, to: i64) -> bool {
+    records.iter().any(|r| {
+        &r["master_id"] == doctor
+            && r["day"] == json!(day)
+            && r["rec_status"] == json!(1)
+            && r["timefrom"].as_i64() < Some(to)
+            && r["timeto"].as_i64() > Some(from)
+    })
+}
+
 fn seed_records() -> Vec<Value> {
     let day = today();
     let record = |id: u64, patient: u64, service: &Service, day: i64, from: i64, status: u8| {
@@ -247,11 +274,7 @@ fn seed_records() -> Vec<Value> {
             "timeto": from + service.duration, "comment": null, "status": status, "rec_status": 1, "details": [detail(service, 0)],
         })
     };
-    let soon = if is_sunday(day + 2 * DAY) {
-        day + 3 * DAY
-    } else {
-        day + 2 * DAY
-    };
+    let soon = working_day(day + 2 * DAY);
     vec![
         record(4001, FIRST_PATIENT, &SERVICES[1], soon, 10 * HOUR, 4),
         record(4002, FIRST_PATIENT, &SERVICES[0], day - 14 * DAY, 11 * HOUR, 2),
@@ -276,6 +299,80 @@ impl Demo {
             }
         }
         records
+    }
+
+    fn heal(&self) -> Result<(), &'static str> {
+        let own = |r: &Value| r["patient_id"] == json!(FIRST_PATIENT);
+        let seeds: Vec<Value> = seed_records().into_iter().filter(|r| own(r)).collect();
+        let seed_ids: Vec<u64> = seeds.iter().filter_map(|r| r["id"].as_u64()).collect();
+        let booked = |saved: &Saved| -> Vec<u64> {
+            saved
+                .records
+                .iter()
+                .filter(|r| own(r) && r["day"].as_i64() >= Some(today()))
+                .filter_map(|r| r["id"].as_u64())
+                .filter(|id| !saved.cancelled.contains(id))
+                .collect()
+        };
+        {
+            let saved = self.saved.lock().expect("demo lock");
+            let touched = seed_ids
+                .iter()
+                .any(|id| saved.cancelled.contains(id) || saved.moved.contains_key(id))
+                || !booked(&saved).is_empty();
+            let last = saved
+                .log
+                .iter()
+                .filter(|entry| patient_of(entry) == Some(FIRST_PATIENT))
+                .filter_map(|entry| entry["operation_date"].as_i64())
+                .max()
+                .unwrap_or(0);
+            if !touched || unix_now() - last < IDLE {
+                return Ok(());
+            }
+        }
+        let mut busy: Vec<Value> = self.records().into_iter().filter(|r| !own(r)).collect();
+        let mut placed = Vec::new();
+        for seed in seeds {
+            let (Some(id), Some(day), Some(from), Some(to)) = (
+                seed["id"].as_u64(),
+                seed["day"].as_i64(),
+                seed["timefrom"].as_i64(),
+                seed["timeto"].as_i64(),
+            ) else {
+                continue;
+            };
+            let doctor = seed["master_id"].clone();
+            let slot = if day + to < unix_now() || !overlaps(&busy, &doctor, day, from, to) {
+                None
+            } else {
+                (0..DAYS_AHEAD).map(|i| day + i * DAY).find_map(|d| {
+                    self.free(&busy, doctor.as_u64().unwrap_or(0), d, to - from)
+                        .first()
+                        .map(|(f, t)| (d, *f, *t))
+                })
+            };
+            let mut restored = seed.clone();
+            if let Some(time) = slot {
+                set_time(&mut restored, time);
+            }
+            busy.push(restored);
+            placed.push((id, slot));
+        }
+        self.update(|saved| {
+            saved.cancelled.retain(|id| !seed_ids.contains(id));
+            for (id, slot) in &placed {
+                match slot {
+                    Some(time) => saved.moved.insert(*id, *time),
+                    None => saved.moved.remove(id),
+                };
+            }
+            for id in booked(saved) {
+                saved.cancelled.push(id);
+                saved.note(id, 16, json!({ "v1": FIRST_PATIENT }));
+            }
+            Ok(())
+        })
     }
 
     fn patients(&self) -> Vec<Value> {
@@ -340,7 +437,7 @@ impl Demo {
                 "details": [
                     { "detail_id": 1, "group_num": 1, "group_name": "Жалобы", "data": "Першение в горле, слабость в течение трёх дней." },
                     { "detail_id": 2, "group_num": 2, "group_name": "Заключение", "data": "Острый фарингит." },
-                    { "detail_id": 3, "group_num": 3, "group_name": "Рекомендации", "data": "Тёплое питьё, полоскание горла. Повторный приём при ухудшении." },
+                    { "detail_id": 3, "group_num": 3, "group_name": "Рекомендации", "data": format!("Тёплое питьё, полоскание горла. Повторный приём {}.", follow_up()) },
                 ],
             })], q, &["id", "patient_id"]),
             "journalpayments" => select(vec![json!({
@@ -550,5 +647,65 @@ impl Demo {
         Ok(
             json!({ "id": id, "status": 0, "calling_res": null, "comment": q.get("comment"), "cancelled_at": unix_now().to_string() }),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn demo(name: &str) -> Demo {
+        Demo {
+            path: std::env::temp_dir().join(format!("mydoc-demo-{name}-{}.json", std::process::id())),
+            saved: Mutex::new(Saved::default()),
+        }
+    }
+
+    fn age(demo: &Demo) {
+        for entry in &mut demo.saved.lock().unwrap().log {
+            entry["operation_date"] = json!(unix_now() - IDLE - 1);
+        }
+    }
+
+    fn active(demo: &Demo, id: u64) -> bool {
+        demo.records()
+            .iter()
+            .any(|r| r["id"] == json!(id) && r["rec_status"] == json!(1))
+    }
+
+    #[test]
+    fn idle_demo_patient_gets_next_visit_back() {
+        let demo = demo("heal");
+        demo.cancel(4001, &HashMap::new()).unwrap();
+        demo.heal().unwrap();
+        assert!(!active(&demo, 4001));
+
+        age(&demo);
+        demo.heal().unwrap();
+        assert!(active(&demo, 4001));
+        let _ = std::fs::remove_file(&demo.path);
+    }
+
+    #[test]
+    fn idle_demo_patient_bookings_are_released() {
+        let demo = demo("release");
+        let day = working_day(today() + 5 * DAY);
+        let booked = demo
+            .book(&json!({ "master_id": 2002, "branch_id": 2, "service_ids": "1005", "day": iso_day(day), "time_from": "09:00", "cl_id": FIRST_PATIENT }))
+            .unwrap();
+        let id = booked["id"].as_u64().unwrap();
+        assert!(active(&demo, id));
+
+        age(&demo);
+        demo.heal().unwrap();
+        assert!(!active(&demo, id));
+        let _ = std::fs::remove_file(&demo.path);
+    }
+
+    #[test]
+    fn follow_up_date_is_in_protocol() {
+        let demo = demo("seeing");
+        let seeing = demo.read("patientseeing", &HashMap::new());
+        assert!(seeing[0]["details"][2]["data"].as_str().unwrap().contains(&follow_up()));
     }
 }
