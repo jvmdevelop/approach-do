@@ -35,7 +35,7 @@ struct LoginBody {
 fn normalize_login(role: Role, login: &str) -> AppResult<String> {
     match role {
         Role::Patient => auth::normalize_phone(login).ok_or(AppError::BadRequest("invalid_phone")),
-        Role::Doctor => {
+        Role::Doctor | Role::Manager => {
             let login = login.trim().to_lowercase();
             if login.is_empty() || login.len() > 64 {
                 Err(AppError::BadRequest("invalid_login"))

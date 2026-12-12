@@ -932,15 +932,16 @@ async fn patient_moves_own_visit_in_the_clinic_system() {
     for (who, named) in [(doctor, true), (token, false)] {
         let (status, feed) = send(Method::GET, "/api/notifications", who, json!(null)).await;
         assert_eq!(status, 200, "{feed}");
-        let kinds: Vec<&str> = feed
+        let own: Vec<&Value> = feed
             .as_array()
             .unwrap()
             .iter()
-            .filter_map(|n| n["kind"].as_str())
+            .filter(|n| n["patient_id"] == json!(3001))
             .collect();
+        let kinds: Vec<&str> = own.iter().filter_map(|n| n["kind"].as_str()).collect();
         assert_eq!(kinds, ["cancelled", "created", "moved", "created"]);
-        assert_eq!(feed[0]["timefrom"], json!(11 * 3600));
-        assert_eq!(feed[0]["fio"].is_string(), named);
+        assert_eq!(own[0]["timefrom"], json!(11 * 3600));
+        assert_eq!(own[0]["fio"].is_string(), named);
     }
     assert_eq!(send(Method::GET, "/api/notifications", "", json!(null)).await.0, 401);
     let (_, patients) = send(Method::GET, "/api/doctor/patients", doctor, json!(null)).await;
@@ -1043,4 +1044,87 @@ async fn linked_doctor_is_not_booked_in_two_clinics_at_once() {
     assert_eq!(schedule["linked"], json!(["demo-2"]));
     assert_eq!(schedule["elsewhere"][0]["clinic"], "demo-2");
     assert_eq!(schedule["elsewhere"][0]["timefrom"], 16 * 3600);
+}
+
+#[tokio::test]
+async fn manager_sees_clinic_pulse_without_patient_names() {
+    use mydoc_gateway::{
+        demo,
+        requests::{iso_day, today},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::in_memory().unwrap();
+    let mut clinics = Vec::new();
+    for (profile, file) in [(&demo::DARIA, "a.json"), (&demo::SUNKAR, "b.json")] {
+        demo::seed_users(&store, profile).unwrap();
+        clinics.push(demo::start(profile, profile.id, dir.path().join(file)).await.unwrap());
+    }
+    let base = spawn(app(AppState::new(Clinics::from_clients(clinics), store, None), &[])).await;
+    let http = reqwest::Client::new();
+    let login = async |role: &str, login: &str| {
+        let body: Value = http
+            .post(format!("{base}/api/auth/login"))
+            .json(&json!({ "clinic": "demo", "role": role, "login": login, "password": demo::PASSWORD }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        body["token"].as_str().unwrap().to_owned()
+    };
+    let get = async |token: &str, path: &str| {
+        let response = http
+            .get(format!("{base}{path}"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
+        (
+            response.status().as_u16(),
+            response.json::<Value>().await.unwrap_or(Value::Null),
+        )
+    };
+    let manager = login("manager", demo::MANAGER).await;
+    let doctor = login("doctor", "isaeva").await;
+    let patient = login("patient", demo::PATIENT_PHONE).await;
+    let day = iso_day(today());
+
+    let (status, pulse) = get(&manager, &format!("/api/manager/pulse?day={day}")).await;
+    assert_eq!(status, 200);
+    assert_eq!(pulse["week"].as_array().unwrap().len(), 14);
+    let doctors = pulse["doctors"].as_array().unwrap();
+    let sum = |key: &str| doctors.iter().map(|d| d["tally"][key].as_u64().unwrap()).sum::<u64>();
+    assert_eq!(pulse["totals"]["records"], sum("records"));
+    assert_eq!(pulse["totals"]["cancelled"], sum("cancelled"));
+    assert!(sum("records") >= 3);
+    let isaeva = doctors.iter().find(|d| d["id"] == 2001).unwrap();
+    assert!(isaeva["tally"]["records"].as_u64().unwrap() >= 2);
+    assert_eq!(isaeva["name"], "Исаева Мадина Руслановна");
+    let li = doctors.iter().find(|d| d["id"] == 2002).unwrap();
+    assert_eq!(li["linked"], json!(["demo-2"]));
+    assert!(!pulse.to_string().contains("Нурланова"));
+
+    let (_, branch) = get(&manager, &format!("/api/manager/pulse?day={day}&branch_id=2")).await;
+    let li_records = li["tally"]["records"].clone();
+    assert_eq!(branch["totals"]["records"], li_records);
+    assert_eq!(branch["doctors"].as_array().unwrap().len(), 1);
+
+    assert_eq!(get(&patient, &format!("/api/manager/pulse?day={day}")).await.0, 403);
+    assert_eq!(get(&doctor, "/api/manager/audit").await.0, 403);
+    assert_eq!(get(&manager, &format!("/api/doctor/schedule?day={day}")).await.0, 403);
+
+    assert_eq!(get(&doctor, "/api/doctor/patients/3001").await.0, 200);
+    let (_, audit) = get(&manager, "/api/manager/audit").await;
+    assert_eq!(audit[0]["actor_name"], "Исаева Мадина Руслановна");
+    assert_eq!(audit[0]["patient_id"], 3001);
+
+    http.post(format!("{base}/api/me/appointments/4001/confirm"))
+        .bearer_auth(&patient)
+        .send()
+        .await
+        .unwrap();
+    let (_, stats) = get(&manager, "/api/manager/app").await;
+    assert_eq!(stats["confirmed"], 1);
+    assert_eq!(stats["days"], 30);
 }

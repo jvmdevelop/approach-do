@@ -96,7 +96,7 @@ pub async fn online_booking(state: &AppState, clinic: &str, branch_id: u64) -> A
     Ok(Some(data))
 }
 
-async fn journal(state: &AppState, clinic: &str) -> AppResult<Value> {
+pub async fn journal(state: &AppState, clinic: &str) -> AppResult<Value> {
     let since = format!("{} 00:00:00", iso_day(today() - 365 * DAY));
     state
         .cached_all(

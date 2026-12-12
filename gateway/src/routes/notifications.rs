@@ -34,6 +34,7 @@ async fn notifications(State(state): State<AppState>, current: CurrentUser) -> A
     let journal = match user.role {
         Role::Doctor => doctor_journal(&state, user).await?,
         Role::Patient => visits_of(&state, user).await?,
+        Role::Manager => return Ok(Json(json!([]))),
     };
     let since = today() - DAYS_BACK * DAY;
     let params = query([("operation_date_from", since.to_string()), ("limit", "100".into())]);
@@ -100,6 +101,7 @@ fn collect(log: &Value, own: &HashMap<u64, Slot>, role: Role, me: u64) -> Vec<Va
                 Some(doctor) => *doctor == me,
                 None => own.contains_key(&record),
             },
+            Role::Manager => false,
         };
         let Some((day, from)) = slot.or(before).or_else(|| own.get(&record).copied()) else {
             continue;

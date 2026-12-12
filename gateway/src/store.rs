@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 pub enum Role {
     Patient,
     Doctor,
+    Manager,
 }
 
 impl Role {
@@ -20,6 +21,7 @@ impl Role {
         match self {
             Self::Patient => "patient",
             Self::Doctor => "doctor",
+            Self::Manager => "manager",
         }
     }
 
@@ -27,6 +29,7 @@ impl Role {
         match value {
             "patient" => Some(Self::Patient),
             "doctor" => Some(Self::Doctor),
+            "manager" => Some(Self::Manager),
             _ => None,
         }
     }
@@ -280,6 +283,39 @@ impl Store {
         Ok(())
     }
 
+    pub fn clinic_audit(&self, clinic: &str, limit: u32) -> rusqlite::Result<Vec<Value>> {
+        let db = self.db.lock().expect("db lock");
+        let mut statement = db.prepare(
+            "SELECT at, actor_id, actor_name, action, patient_id FROM audit_log
+             WHERE clinic = ?1 ORDER BY at DESC, id DESC LIMIT ?2",
+        )?;
+        statement
+            .query_map(params![clinic, limit], |row| {
+                Ok(json!({
+                    "at": row.get::<_, i64>(0)?,
+                    "actor_id": row.get::<_, i64>(1)?,
+                    "actor_name": row.get::<_, String>(2)?,
+                    "action": row.get::<_, String>(3)?,
+                    "patient_id": row.get::<_, i64>(4)?,
+                }))
+            })?
+            .collect()
+    }
+
+    pub fn app_stats(&self, clinic: &str, since: i64) -> rusqlite::Result<Value> {
+        let db = self.db.lock().expect("db lock");
+        let count = |sql: &str| db.query_row(sql, params![clinic, since], |row| row.get::<_, i64>(0));
+        Ok(json!({
+            "confirmed": count("SELECT COUNT(*) FROM confirmations WHERE clinic = ?1 AND day >= ?2")?,
+            "refilled": count("SELECT COUNT(*) FROM openings WHERE clinic = ?1 AND taken = 1 AND day >= ?2")?,
+            "waiting": count("SELECT COUNT(*) FROM waitlist WHERE clinic = ?1 AND ?2 >= 0")?,
+            "protocols": count("SELECT COUNT(*) FROM protocols WHERE clinic = ?1 AND created_at >= ?2")?,
+            "sent": count("SELECT COUNT(*) FROM sent_protocols s JOIN protocols p ON p.id = s.protocol_id WHERE p.clinic = ?1 AND p.created_at >= ?2")?,
+            "accounts": count("SELECT COUNT(*) FROM users WHERE clinic = ?1 AND role = 'patient' AND created_at >= ?2")?,
+            "requests": count("SELECT COUNT(*) FROM requests WHERE clinic = ?1 AND created_at >= ?2")?,
+        }))
+    }
+
     pub fn patient_audit(&self, clinic: &str, patient_id: u64) -> rusqlite::Result<Vec<Value>> {
         let db = self.db.lock().expect("db lock");
         let mut statement = db.prepare(
@@ -422,6 +458,15 @@ impl Store {
             "SELECT {REQUEST_COLUMNS} FROM requests WHERE clinic = ?1 AND patient_id = ?2"
         ))?;
         let rows = statement.query_map(params![clinic, patient_id as i64], row_to_request)?;
+        rows.collect()
+    }
+
+    pub fn clinic_requests(&self, clinic: &str, from: i64, to: i64) -> rusqlite::Result<Vec<Value>> {
+        let db = self.db.lock().expect("db lock");
+        let mut statement = db.prepare(&format!(
+            "SELECT {REQUEST_COLUMNS} FROM requests WHERE clinic = ?1 AND day >= ?2 AND day < ?3"
+        ))?;
+        let rows = statement.query_map(params![clinic, from, to], row_to_request)?;
         rows.collect()
     }
 

@@ -26,10 +26,49 @@ pub const CLINIC_ID: &str = "demo";
 pub const PASSWORD: &str = "demo1234";
 pub const DOCTORS: [&str; 3] = ["isaeva", "li", "tulegenov"];
 pub const PATIENT_PHONE: &str = "77010000001";
+pub const MANAGER: &str = "director";
 
 const FIRST_PATIENT: u64 = 3001;
 const NEW_PATIENTS: u64 = 3100;
 const NEW_RECORDS: u64 = 4100;
+const BACKGROUND: u64 = 50_000;
+const BACKGROUND_TIMES: [(usize, &[i64]); 3] = [
+    (0, &[9 * HOUR, 9 * HOUR + 1800, 16 * HOUR, 16 * HOUR + 1800, 17 * HOUR]),
+    (4, &[9 * HOUR + 1800, 14 * HOUR, 15 * HOUR, 17 * HOUR + 1800]),
+    (2, &[10 * HOUR, 11 * HOUR + 1800, 14 * HOUR + 1800, 16 * HOUR]),
+];
+const BACKGROUND_PATIENTS: [(&str, &str, u8, &str, &str); 6] = [
+    (
+        "Ахметов Данияр Серикович",
+        "05.11.1979",
+        1,
+        "77010000003",
+        "791105300017",
+    ),
+    ("Ким Елена Викторовна", "17.02.1994", 0, "77010000004", "940217400028"),
+    (
+        "Жумабаева Айгерим Маратовна",
+        "30.09.1988",
+        0,
+        "77010000005",
+        "880930400039",
+    ),
+    (
+        "Сергеев Павел Андреевич",
+        "08.06.1971",
+        1,
+        "77010000006",
+        "710608300041",
+    ),
+    (
+        "Тлеубаева Сауле Кайратовна",
+        "22.12.1965",
+        0,
+        "77010000007",
+        "651222400052",
+    ),
+    ("Омаров Руслан Бекович", "14.04.2001", 1, "77010000008", "010414500063"),
+];
 const HOUR: i64 = 3600;
 const IDLE: i64 = 15 * 60;
 
@@ -211,6 +250,7 @@ pub fn seed_users(store: &Store, profile: &Profile) -> rusqlite::Result<()> {
     for (id, login, name, _) in STAFF.iter().filter(|(id, ..)| profile.staff.contains(id)) {
         seed(Role::Doctor, login, *id, name, None)?;
     }
+    seed(Role::Manager, MANAGER, 0, "Руководитель клиники", None)?;
     if profile.staff.contains(&LINKED_DOCTOR) {
         store.link_doctor("demo:li", profile.id, LINKED_DOCTOR)?;
     }
@@ -301,6 +341,66 @@ fn overlaps(records: &[Value], doctor: &Value, day: i64, from: i64, to: i64) -> 
     })
 }
 
+fn background(day: i64) -> Vec<Value> {
+    let now = unix_now();
+    let mut records = Vec::new();
+    for offset in -6..=6_i64 {
+        let date = day + offset * DAY;
+        if is_sunday(date) {
+            continue;
+        }
+        for (index, times) in BACKGROUND_TIMES {
+            let service = &SERVICES[index];
+            for (i, from) in times.iter().enumerate() {
+                let seed = (offset + 6) as u64 * 7 + i as u64 * 3 + service.doctor;
+                if seed.is_multiple_of(5) {
+                    continue;
+                }
+                let patient = FIRST_PATIENT + 2 + seed % BACKGROUND_PATIENTS.len() as u64;
+                let finished = date + from + service.duration < now;
+                let status = match (finished, seed % 6) {
+                    (true, 0) => 3,
+                    (true, _) => 2,
+                    (false, 1 | 3) => 4,
+                    _ => 1,
+                };
+                let cancelled = offset == 0 && index == 2 && i == 2;
+                records.push(json!({
+                    "id": BACKGROUND + records.len() as u64, "patient_id": patient, "branch_id": service.branch, "master_id": service.doctor,
+                    "day": date, "timefrom": from, "timeto": from + service.duration, "comment": null, "status": status,
+                    "rec_status": if cancelled { 0 } else { 1 }, "details": [detail(service, 0)],
+                }));
+            }
+        }
+    }
+    records
+}
+
+fn background_log(records: &[Value]) -> Vec<Value> {
+    let day = today();
+    let now = unix_now();
+    let created = records
+        .iter()
+        .filter(|r| r["day"].as_i64() > Some(day + DAY))
+        .step_by(7)
+        .take(5);
+    let cancelled = records.iter().filter(|r| r["rec_status"] == json!(0)).take(1);
+    created
+        .map(|r| (r, 14))
+        .chain(cancelled.map(|r| (r, 16)))
+        .enumerate()
+        .filter_map(|(i, (record, kind))| {
+            let at = now - (i as i64 + 1) * 41 * 60;
+            (at >= day + 8 * HOUR).then(|| {
+                json!({
+                    "id": 900_000 + i, "jr_id": record["id"], "operation_type": kind, "operation_date": at,
+                    "data": json!({ "v1": record["patient_id"], "v2": record["day"], "v3": record["timefrom"], "v4": record["timeto"], "v8": record["master_id"], "v9": 1 }).to_string(),
+                })
+            })
+        })
+        .collect()
+}
+
 fn seed_records(profile: &Profile) -> Vec<Value> {
     let day = today();
     let record = |id: u64, patient: u64, service: &Service, day: i64, from: i64, status: u8| {
@@ -327,6 +427,9 @@ fn seed_records(profile: &Profile) -> Vec<Value> {
         record(4004, FIRST_PATIENT + 1, &SERVICES[0], day, 12 * HOUR, 1),
         record(4005, FIRST_PATIENT + 1, &SERVICES[4], day, 11 * HOUR, 1),
     ]
+    .into_iter()
+    .chain(background(day))
+    .collect()
 }
 
 impl Demo {
@@ -454,6 +557,11 @@ impl Demo {
                 "850721300026",
             ),
         ];
+        if self.profile.main {
+            for (i, (fio, dob, sex, phone, iin)) in BACKGROUND_PATIENTS.iter().enumerate() {
+                patients.push(patient(FIRST_PATIENT + 2 + i as u64, fio, dob, *sex, phone, iin));
+            }
+        }
         patients.extend(self.saved.lock().expect("demo lock").patients.iter().cloned());
         patients
     }
@@ -482,11 +590,19 @@ impl Demo {
             }
             "worktime" => {
                 let day = get("day").parse().unwrap_or(0);
-                let doctor = get("doc_id").parse::<u64>().unwrap_or(0);
-                match self.services().find(|s| s.doctor == doctor).filter(|_| !is_sunday(day)) {
-                    Some(service) => self.profile.shifts.iter().enumerate().map(|(i, (from, to))| json!({ "id": i + 1, "branch_id": service.branch, "day": day, "time_from": from, "time_to": to, "doc_id": doctor, "user_id": 0 })).collect(),
-                    None => json!([]),
+                let wanted = get("doc_id").parse::<u64>().ok();
+                if is_sunday(day) {
+                    return json!([]);
                 }
+                let mut shifts = Vec::new();
+                for doctor in self.profile.staff.iter().filter(|id| wanted.is_none_or(|w| w == **id)) {
+                    if let Some(service) = self.services().find(|s| s.doctor == *doctor) {
+                        for (from, to) in self.profile.shifts {
+                            shifts.push(json!({ "id": shifts.len() + 1, "branch_id": service.branch, "day": day, "time_from": from, "time_to": to, "doc_id": doctor, "user_id": 0 }));
+                        }
+                    }
+                }
+                json!(shifts)
             }
             "patientseeing" | "journalpayments" if !self.profile.main => json!([]),
             "patientseeing" => select(vec![json!({
@@ -503,12 +619,14 @@ impl Demo {
             })], q, &["client_id"]),
             "journaldatalog" => {
                 let since: i64 = get("operation_date_from").parse().unwrap_or(0);
+                let generated = if self.profile.main { background_log(&background(today())) } else { Vec::new() };
                 let saved = self.saved.lock().expect("demo lock");
                 saved
                     .log
                     .iter()
-                    .filter(|entry| entry["operation_date"].as_i64() >= Some(since))
                     .cloned()
+                    .chain(generated)
+                    .filter(|entry| entry["operation_date"].as_i64() >= Some(since))
                     .collect()
             }
             "bookingservices" => {

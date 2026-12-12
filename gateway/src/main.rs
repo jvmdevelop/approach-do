@@ -12,7 +12,7 @@ const USAGE: &str = "\
 mydoc-gateway                       run the gateway (GATEWAY_BIND, default 0.0.0.0:8787)
 mydoc-gateway clinics               list configured clinics
 mydoc-gateway user list
-mydoc-gateway user add --clinic ID --role doctor|patient --login LOGIN [--password P] [--person-id N --name NAME]
+mydoc-gateway user add --clinic ID --role doctor|patient|manager --login LOGIN [--password P] [--person-id N --name NAME]
 mydoc-gateway user passwd --clinic ID --role doctor|patient --login LOGIN [--password P]";
 
 fn flag(args: &[String], name: &str) -> Option<String> {
@@ -92,7 +92,8 @@ async fn seed_accounts(state: &AppState, config: &Config) {
     }
     let doctors = config.doctors.iter().map(|seed| (Role::Doctor, seed));
     let patients = config.patients.iter().map(|seed| (Role::Patient, seed));
-    for (role, seed) in doctors.chain(patients) {
+    let managers = config.managers.iter().map(|seed| (Role::Manager, seed));
+    for (role, seed) in doctors.chain(patients).chain(managers) {
         if let Err(error) = seed_account(state, role, seed).await {
             tracing::warn!(role = role.as_str(), clinic = seed.clinic, %error, "account was not created");
         }
@@ -105,7 +106,7 @@ async fn seed_account(state: &AppState, role: Role, seed: &AccountSeed) -> Resul
         .map_err(|_| format!("unknown clinic {}", seed.clinic))?;
     let login = match role {
         Role::Patient => auth::normalize_phone(&seed.login).ok_or("patient login must be a KZ phone")?,
-        Role::Doctor => seed.login.clone(),
+        Role::Doctor | Role::Manager => seed.login.clone(),
     };
     let hash = auth::hash_password(&seed.password);
     if let Some(user) = state
@@ -171,11 +172,11 @@ async fn user(state: AppState, args: &[String]) -> Result<(), String> {
             state.clinic(&clinic).map_err(|_| format!("unknown clinic {clinic}"))?;
             let role = flag(args, "--role")
                 .and_then(|r| Role::parse(&r))
-                .ok_or("--role doctor|patient is required")?;
+                .ok_or("--role doctor|patient|manager is required")?;
             let raw_login = flag(args, "--login").ok_or("--login is required")?;
             let login = match role {
                 Role::Patient => auth::normalize_phone(&raw_login).ok_or("patient login must be a KZ phone")?,
-                Role::Doctor => raw_login.trim().to_lowercase(),
+                Role::Doctor | Role::Manager => raw_login.trim().to_lowercase(),
             };
             let generated = flag(args, "--password").is_none();
             let password = flag(args, "--password").unwrap_or_else(auth::generate_password);
@@ -222,6 +223,9 @@ async fn resolve_person(
     if let (Some(id), Some(name)) = (flag(args, "--person-id"), flag(args, "--name")) {
         return Ok((id.parse().map_err(|_| "--person-id must be a number")?, name, None));
     }
+    if role == Role::Manager {
+        return Ok((0, flag(args, "--name").unwrap_or_else(|| login.to_owned()), None));
+    }
     let found = match role {
         Role::Doctor => {
             state
@@ -232,7 +236,7 @@ async fn resolve_person(
                 )
                 .await
         }
-        Role::Patient => {
+        Role::Patient | Role::Manager => {
             state
                 .fresh(
                     clinic,
@@ -250,7 +254,7 @@ async fn resolve_person(
                 .as_str()
                 .is_some_and(|name| name.eq_ignore_ascii_case(login))
         }),
-        Role::Patient => items
+        Role::Patient | Role::Manager => items
             .iter()
             .find(|p| auth::normalize_phone(p["phone"].as_str().unwrap_or_default()).as_deref() == Some(login)),
     }

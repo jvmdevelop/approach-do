@@ -65,6 +65,7 @@ pub struct Config {
     pub doctors: Vec<AccountSeed>,
     pub patients: Vec<AccountSeed>,
     pub doctor_links: Vec<Vec<(String, u64)>>,
+    pub managers: Vec<AccountSeed>,
 }
 
 impl Config {
@@ -95,6 +96,9 @@ impl Config {
                 .map(|value| parse_accounts(&value))
                 .unwrap_or_default(),
             doctors: var("GATEWAY_DOCTORS")
+                .map(|value| parse_accounts(&value))
+                .unwrap_or_default(),
+            managers: var("GATEWAY_MANAGERS")
                 .map(|value| parse_accounts(&value))
                 .unwrap_or_default(),
             doctor_links: var("GATEWAY_DOCTOR_LINKS")
