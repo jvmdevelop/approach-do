@@ -9,7 +9,7 @@ import i18n from "../i18n/config";
 export function errorText(error: unknown) {
   if (error instanceof ApiFailure) {
     const message = i18n.t(`errors.${error.code}`, { defaultValue: i18n.t("errors.generic") });
-    return error.details ? `${message}: ${error.details}` : message;
+    return error.details && i18n.language === "ru" ? `${message}: ${error.details}` : message;
   }
   return i18n.t("errors.generic");
 }

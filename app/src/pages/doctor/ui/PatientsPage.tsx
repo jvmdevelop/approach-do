@@ -7,6 +7,8 @@ import { useResource } from "../../../shared/lib/useResource";
 import { EmptyState, ErrorState, LoadingList } from "../../../shared/ui/states";
 import { useActiveSession } from "../../../entities/session/model/session";
 
+const fold = (text: string) => text.toLowerCase().replace(/ё/g, "е");
+
 export function PatientsPage({
   search,
   onSearch,
@@ -19,10 +21,10 @@ export function PatientsPage({
   const { t, i18n } = useTranslation();
   const { session } = useActiveSession();
   const patients = useResource(`${session.clinic.id}:patients:${session.personId}`, api.doctorPatients);
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(search).split(/\s+/).filter(Boolean);
   const list = (patients.data ?? [])
     .map((patient) => ({ ...patient, name: patient.fio ?? t("doctor.loadingPatient", { id: patient.id }) }))
-    .filter((patient) => words.every((word) => patient.name.toLowerCase().includes(word)));
+    .filter((patient) => words.every((word) => fold(patient.name).includes(word)));
   const today = almatyToday();
 
   return (
