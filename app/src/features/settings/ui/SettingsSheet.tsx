@@ -24,11 +24,16 @@ import {
 import { useThemePreference, type ThemePreference } from "../../../app/providers/AppTheme";
 import { useSession } from "../../../entities/session/model/session";
 import { LockSettings } from "../../app-lock/ui/LockSettings";
+import { PrivacySheet } from "../../privacy/ui/PrivacySheet";
+import ShieldOutlinedIcon from "@mui/icons-material/ShieldOutlined";
+import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
+import { useState } from "react";
 
 export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const theme = useThemePreference();
   const { session } = useSession();
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const language = getLanguagePreference();
   const systemLabel = languageOptions.find((item) => item.code === systemLanguage())?.label;
   const languages: { value: LanguagePreference; label: string; hint?: string }[] = [
@@ -112,7 +117,15 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
           })}
         </List>
         {session && <LockSettings />}
+        <List disablePadding sx={{ mt: 2, mx: -1 }}>
+          <ListItemButton onClick={() => setPrivacyOpen(true)} sx={{ borderRadius: 3, py: 1, gap: 1.5 }}>
+            <ShieldOutlinedIcon color="primary" fontSize="small" />
+            <ListItemText primary={t("privacy.title")} />
+            <ChevronRightRoundedIcon color="action" fontSize="small" />
+          </ListItemButton>
+        </List>
       </Box>
+      <PrivacySheet open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </Drawer>
   );
 }

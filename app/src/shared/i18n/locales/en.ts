@@ -133,6 +133,12 @@ export const en: Messages = {
       "The code stays in this browser only, as a hash, and is never sent anywhere. After 5 wrong attempts the app signs out.",
     aboutBiometric: 'Your face and fingerprint are checked by the phone itself: the app only learns "yes" or "no".',
   },
+  privacy: {
+    title: "Privacy policy",
+    consentSignIn: "By signing in you agree to the",
+    consentBook: "By booking you agree to the",
+    consentLink: "privacy policy",
+  },
   nav: {
     visits: "Visits",
     book: "Book",

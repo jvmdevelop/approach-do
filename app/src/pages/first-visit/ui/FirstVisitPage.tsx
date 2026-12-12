@@ -23,6 +23,7 @@ import { ApiFailure, type AppointmentRequest, type RegisterResult } from "../../
 import { formatIsoDate, formatPhoneInput, isValidKzPhone, phoneDigits } from "../../../shared/lib/format";
 import { canSavePassword, savePassword, type SaveOutcome } from "../../../shared/lib/passwords";
 import { dobMatchesIin, iinProblem, parseIin } from "../../../shared/lib/iin";
+import { ConsentNote } from "../../../features/privacy/ui/ConsentNote";
 import { useResource } from "../../../shared/lib/useResource";
 import { EmptyState, ErrorState, Spinner } from "../../../shared/ui/states";
 import { useSession } from "../../../entities/session/model/session";
@@ -194,6 +195,7 @@ export function FirstVisitPage({ onBack }: { onBack: () => void }) {
           slotProps={{ htmlInput: { "data-field": "fio", enterKeyHint: "done" } }}
           fullWidth
         />
+        <ConsentNote action="book" />
       </Stack>
     </Card>
   );

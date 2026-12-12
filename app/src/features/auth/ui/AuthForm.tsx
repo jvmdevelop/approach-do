@@ -26,6 +26,7 @@ import { useSession, type Role } from "../../../entities/session/model/session";
 import { signIn, type Credentials } from "../model/signIn";
 import { AuthHeader } from "./AuthHeader";
 import { PasswordField } from "./PasswordField";
+import { ConsentNote } from "../../privacy/ui/ConsentNote";
 
 const DEMO_CLINIC = "demo";
 const DEMO_PATIENT = "+7 701 000 00 01";
@@ -221,6 +222,7 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
         >
           {t("auth.submit")}
         </Button>
+        <ConsentNote action="signIn" />
         {role === "patient" && (
           <Button variant="text" onClick={onFirstVisit} sx={{ mt: "8px !important" }}>
             {t("guest.cta")}
