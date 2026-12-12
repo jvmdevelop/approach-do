@@ -95,6 +95,11 @@ pub fn gateway_configured(gateway: State<'_, Gateway>) -> bool {
 }
 
 #[tauri::command]
+pub fn gateway_url(gateway: State<'_, Gateway>) -> Option<String> {
+    gateway.base_url.clone()
+}
+
+#[tauri::command]
 pub async fn gateway_request(
     gateway: State<'_, Gateway>,
     request: GatewayRequest,

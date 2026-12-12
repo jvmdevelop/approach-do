@@ -138,6 +138,8 @@ export const ru = {
     moved: "Запись перенесена",
   },
   visits: {
+    addToCalendar: "Добавить в календарь",
+    directions: "Как добраться",
     followUpTitle: "Повторный приём {{date}}",
     followUpText: "Назначил врач {{doctor}}",
     followUpCta: "Выбрать время",

@@ -23,11 +23,15 @@ import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import EditCalendarOutlinedIcon from "@mui/icons-material/EditCalendarOutlined";
 import EventBusyOutlinedIcon from "@mui/icons-material/EventBusyOutlined";
 import EventRepeatOutlinedIcon from "@mui/icons-material/EventRepeatOutlined";
+import EventAvailableOutlinedIcon from "@mui/icons-material/EventAvailableOutlined";
+import DirectionsOutlinedIcon from "@mui/icons-material/DirectionsOutlined";
 import ReplayRoundedIcon from "@mui/icons-material/ReplayRounded";
 import HistoryToggleOffRoundedIcon from "@mui/icons-material/HistoryToggleOffRounded";
 import MoreHorizRoundedIcon from "@mui/icons-material/MoreHorizRounded";
 import { useTranslation } from "react-i18next";
 import { api } from "../../../shared/api/gateway";
+import { gatewayLink } from "../../../shared/api/transport";
+import { openExternal } from "../../../shared/lib/openExternal";
 import type { JournalRecord } from "../../../shared/api/types";
 import {
   absoluteTime,
@@ -46,7 +50,7 @@ import { setReminders } from "../../../shared/lib/reminders";
 import { invalidate, useResource } from "../../../shared/lib/useResource";
 import { ErrorState, LoadingList, SectionTitle, errorText } from "../../../shared/ui/states";
 import { useActiveSession } from "../../../entities/session/model/session";
-import { useServiceNames, useStaffNames } from "../../../entities/clinic/model/directory";
+import { useBranches, useServiceNames, useStaffNames } from "../../../entities/clinic/model/directory";
 import type { BookingPreset } from "../../../features/booking/ui/BookingWizard";
 import { MoveVisit } from "../../../features/reschedule/ui/MoveVisit";
 import { useOffers } from "../../../features/waitlist/model/useOffers";
@@ -81,6 +85,11 @@ export function VisitsPage({ onBook, onBookAgain }: VisitsPageProps) {
   const { offers, reload: reloadOffers } = useOffers(`${clinic}:offers:${session.personId}`, waiting);
   const services = useServiceNames(clinic, session.branchId);
   const staff = useStaffNames(clinic);
+  const branches = useBranches(clinic);
+  const place = (r: JournalRecord) => {
+    const branch = branches.data?.find((b) => b.id === (r.branch_id || session.branchId));
+    return [session.clinic.name, branch?.name].filter(Boolean).join(", ");
+  };
   const [toCancel, setToCancel] = useState<JournalRecord | null>(null);
   const [toMove, setToMove] = useState<JournalRecord | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -285,6 +294,7 @@ export function VisitsPage({ onBook, onBookAgain }: VisitsPageProps) {
           record={next}
           title={title(next)}
           doctor={doctor(next)}
+          place={place(next)}
           onCancel={() => setToCancel(next)}
           onMove={canMove(next) ? () => setToMove(next) : undefined}
           onConfirm={() => confirmVisit(next)}
@@ -435,6 +445,7 @@ function NextVisit({
   record,
   title,
   doctor,
+  place,
   onCancel,
   onMove,
   onConfirm,
@@ -443,6 +454,7 @@ function NextVisit({
   record: JournalRecord;
   title: string;
   doctor: string;
+  place: string;
   onCancel: () => void;
   onMove?: () => void;
   onConfirm: () => Promise<void>;
@@ -453,6 +465,14 @@ function NextVisit({
   const from = absoluteTime(record.day, record.timefrom);
   const total = visitTotal(record);
   const [saving, setSaving] = useState(false);
+  const calendarLink = gatewayLink(
+    `/api/calendar.ics?${new URLSearchParams({
+      title: [title, doctor].filter(Boolean).join(", "),
+      start: String(from),
+      end: String(absoluteTime(record.day, record.timeto)),
+      location: place,
+    })}`,
+  );
   const asks = !record.confirmed && from - Date.now() / 1000 < CONFIRM_WINDOW && from > Date.now() / 1000;
 
   return (
@@ -598,6 +618,30 @@ function NextVisit({
         anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
         transformOrigin={{ vertical: "top", horizontal: "right" }}
       >
+        {calendarLink && (
+          <MenuItem
+            onClick={() => {
+              setAnchor(null);
+              openExternal(calendarLink);
+            }}
+            sx={{ gap: 1 }}
+          >
+            <EventAvailableOutlinedIcon fontSize="small" />
+            {t("visits.addToCalendar")}
+          </MenuItem>
+        )}
+        {place && (
+          <MenuItem
+            onClick={() => {
+              setAnchor(null);
+              openExternal(`https://2gis.kz/search/${encodeURIComponent(place)}`);
+            }}
+            sx={{ gap: 1 }}
+          >
+            <DirectionsOutlinedIcon fontSize="small" />
+            {t("visits.directions")}
+          </MenuItem>
+        )}
         <MenuItem
           onClick={() => {
             setAnchor(null);

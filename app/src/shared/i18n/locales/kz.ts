@@ -140,6 +140,8 @@ export const kz: Messages = {
     moved: "Жазылу ауыстырылды",
   },
   visits: {
+    addToCalendar: "Күнтізбеге қосу",
+    directions: "Қалай жетуге болады",
     followUpTitle: "Қайта қабылдау {{date}}",
     followUpText: "Тағайындаған дәрігер {{doctor}}",
     followUpCta: "Уақыт таңдау",

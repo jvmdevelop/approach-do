@@ -12,6 +12,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
             gateway::gateway_configured,
+            gateway::gateway_url,
             gateway::gateway_request,
             passwords::save_password,
         ])

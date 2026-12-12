@@ -7,11 +7,16 @@ export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in
 const webGatewayUrl = (import.meta.env.VITE_GATEWAY_URL as string | undefined)?.replace(/\/$/, "") ?? "";
 
 let demo = !isTauri && !webGatewayUrl;
+let gatewayUrl = webGatewayUrl;
 let authToken: string | null = null;
 let onUnauthorized: (() => void) | null = null;
 
 export function isDemoMode() {
   return demo;
+}
+
+export function gatewayLink(path: string) {
+  return !demo && gatewayUrl ? `${gatewayUrl}${path}` : null;
 }
 
 export function setAuthToken(token: string | null) {
@@ -25,7 +30,8 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
 export async function initTransport() {
   if (!isTauri) return;
   try {
-    demo = !(await invoke<boolean>("gateway_configured"));
+    gatewayUrl = (await invoke<string | null>("gateway_url")) ?? "";
+    demo = !gatewayUrl;
   } catch {
     demo = true;
   }

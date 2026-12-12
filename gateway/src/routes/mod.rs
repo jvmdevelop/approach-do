@@ -1,4 +1,5 @@
 mod auth;
+mod calendar;
 mod catalog;
 mod doctor;
 mod expo;
@@ -40,6 +41,7 @@ pub fn router(state: AppState) -> Router {
         .merge(protocols::routes())
         .merge(notifications::routes())
         .merge(expo::routes())
+        .merge(calendar::routes())
         .with_state(state)
 }
 

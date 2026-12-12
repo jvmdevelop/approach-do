@@ -140,6 +140,8 @@ export const en: Messages = {
     moved: "Visit moved",
   },
   visits: {
+    addToCalendar: "Add to calendar",
+    directions: "Directions",
     followUpTitle: "Follow-up visit {{date}}",
     followUpText: "Set by {{doctor}}",
     followUpCta: "Choose a time",

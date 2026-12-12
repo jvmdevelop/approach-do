@@ -13,7 +13,7 @@ use crate::{
 };
 
 pub const DAY: i64 = 86400;
-const ALMATY_OFFSET: i64 = 5 * 3600;
+pub const ALMATY_OFFSET: i64 = 5 * 3600;
 const STEP: i64 = 1800;
 pub const DAYS_AHEAD: i64 = 14;
 const MIN: Duration = Duration::from_secs(60);
