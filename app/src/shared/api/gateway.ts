@@ -27,6 +27,7 @@ import type {
   Service,
   SessionUser,
   StaffName,
+  AccessEntry,
 } from "./types";
 
 function qs(params: Record<string, string | number | undefined>) {
@@ -66,6 +67,7 @@ export const api = {
 
   visits: () => request<JournalRecord[]>("GET", "/api/me/visits"),
   seeings: () => request<Seeing[]>("GET", "/api/me/seeings"),
+  access: () => request<AccessEntry[]>("GET", "/api/me/access"),
   payments: () => request<Payment[]>("GET", "/api/me/payments"),
   checks: () => request<PaymentCheck[]>("GET", "/api/me/checks"),
   book: (body: AppointmentRequest) => request<CreatedAppointment>("POST", "/api/me/appointments", body),

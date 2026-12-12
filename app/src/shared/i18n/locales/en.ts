@@ -237,6 +237,10 @@ export const en: Messages = {
     discard: "Close",
   },
   seeings: {
+    accessTitle: "Who opened your record",
+    accessCard: "Opened the record",
+    accessProtocol: "Saved a protocol",
+    accessHint: "Doctors see only their own patients. Every view is logged and cannot be deleted.",
     sent: "sent to the MIS",
     unreadable: "This section cannot be displayed",
     none: "No exams yet",

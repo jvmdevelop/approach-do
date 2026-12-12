@@ -606,6 +606,7 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
     if (user.role !== "patient") return fail(403, "forbidden");
     const me = user.personId;
     if (path === "/api/me/visits") return ok(clinic.journal.filter((r) => r.patient_id === me));
+    if (path === "/api/me/access") return ok([]);
     if (path === "/api/me/seeings") return ok(clinic.seeings.filter((s) => s.patient_id === me));
     if (path === "/api/me/payments") return ok(clinic.payments.filter((p) => p.client_id === me));
     if (path === "/api/me/checks") return ok(clinic.checks.filter((c) => c.patient_id === me));

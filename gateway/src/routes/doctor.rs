@@ -198,7 +198,9 @@ async fn doctor_patient(
     Path(id): Path<u64>,
 ) -> AppResult<Json<Value>> {
     let clinic = authorize_patient(&state, &current, id).await?;
-    Ok(Json(patient_card(&find_patient(&state, &clinic, id).await?)))
+    let card = patient_card(&find_patient(&state, &clinic, id).await?);
+    state.store.audit(&clinic, id, &current.user, "card")?;
+    Ok(Json(card))
 }
 
 async fn issue_password(

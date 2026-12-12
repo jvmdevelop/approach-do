@@ -24,6 +24,7 @@ pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/me/visits", get(my_visits))
         .route("/api/me/seeings", get(my_seeings))
+        .route("/api/me/access", get(my_access))
         .route("/api/me/payments", get(my_payments))
         .route("/api/me/checks", get(my_checks))
         .route("/api/me/appointments", post(book))
@@ -60,6 +61,11 @@ async fn my_seeings(State(state): State<AppState>, current: CurrentUser) -> AppR
     only_published(&mut seeings);
     add_protocols(&mut seeings, state.store.protocols(&user.clinic, user.person_id)?);
     Ok(Json(seeings))
+}
+
+async fn my_access(State(state): State<AppState>, current: CurrentUser) -> AppResult<Json<Value>> {
+    let user = current.require(Role::Patient)?;
+    Ok(Json(json!(state.store.patient_audit(&user.clinic, user.person_id)?)))
 }
 
 async fn my_payments(State(state): State<AppState>, current: CurrentUser) -> AppResult<Json<Value>> {

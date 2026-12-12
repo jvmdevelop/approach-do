@@ -52,12 +52,11 @@ async fn create_protocol(
     Json(body): Json<ProtocolBody>,
 ) -> AppResult<Json<Value>> {
     let clinic = authorize_patient(&state, &current, id).await?;
-    Ok(Json(state.store.insert_protocol(
-        &clinic,
-        id,
-        current.user.person_id,
-        &filled_sections(body)?,
-    )?))
+    let protocol = state
+        .store
+        .insert_protocol(&clinic, id, current.user.person_id, &filled_sections(body)?)?;
+    state.store.audit(&clinic, id, &current.user, "protocol")?;
+    Ok(Json(protocol))
 }
 
 async fn update_protocol(
@@ -67,10 +66,12 @@ async fn update_protocol(
     Json(body): Json<ProtocolBody>,
 ) -> AppResult<Json<Value>> {
     let user = current.require(Role::Doctor)?;
-    Ok(Json(
-        state
-            .store
-            .update_protocol(&user.clinic, id, user.person_id, &filled_sections(body)?)?
-            .ok_or(AppError::NotFound)?,
-    ))
+    let protocol = state
+        .store
+        .update_protocol(&user.clinic, id, user.person_id, &filled_sections(body)?)?
+        .ok_or(AppError::NotFound)?;
+    if let Some(patient_id) = protocol["patient_id"].as_u64() {
+        state.store.audit(&user.clinic, patient_id, user, "protocol")?;
+    }
+    Ok(Json(protocol))
 }

@@ -133,6 +133,8 @@ export type Seeing = {
 
 export type ProtocolSection = { name: string; text: string };
 
+export type AccessEntry = { at: number; actor_id: number; actor_name: string; action: "card" | "protocol" };
+
 export type Payment = {
   id: number;
   operation_type: "income" | "expense" | "refund" | string;

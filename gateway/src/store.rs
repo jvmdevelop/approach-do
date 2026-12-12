@@ -152,7 +152,23 @@ CREATE TABLE IF NOT EXISTS confirmations (
   PRIMARY KEY (clinic, record_id)
 );
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at INTEGER NOT NULL DEFAULT (unixepoch()),
+  clinic TEXT NOT NULL,
+  patient_id INTEGER NOT NULL,
+  actor_id INTEGER NOT NULL,
+  actor_name TEXT NOT NULL,
+  action TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audit_patient ON audit_log(clinic, patient_id, at);
+CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
 ";
+
+const AUDIT_REPEAT: i64 = 600;
 
 fn row_to_user(row: &rusqlite::Row<'_>) -> rusqlite::Result<User> {
     let role: String = row.get(2)?;
@@ -235,6 +251,45 @@ impl Store {
             Ok((row.get::<_, i64>(0)? as u64, row.get(1)?, row.get(2)?))
         })?;
         rows.collect()
+    }
+
+    pub fn audit(&self, clinic: &str, patient_id: u64, actor: &User, action: &str) -> rusqlite::Result<()> {
+        let db = self.db.lock().expect("db lock");
+        db.execute(
+            "INSERT INTO audit_log (clinic, patient_id, actor_id, actor_name, action)
+             SELECT ?1, ?2, ?3, ?4, ?5
+             WHERE NOT EXISTS (
+               SELECT 1 FROM audit_log WHERE clinic = ?1 AND patient_id = ?2 AND actor_id = ?3 AND action = ?5
+               AND at > unixepoch() - ?6
+             )",
+            params![
+                clinic,
+                patient_id as i64,
+                actor.person_id as i64,
+                actor.name,
+                action,
+                AUDIT_REPEAT
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn patient_audit(&self, clinic: &str, patient_id: u64) -> rusqlite::Result<Vec<Value>> {
+        let db = self.db.lock().expect("db lock");
+        let mut statement = db.prepare(
+            "SELECT at, actor_id, actor_name, action FROM audit_log
+             WHERE clinic = ?1 AND patient_id = ?2 ORDER BY at DESC, id DESC LIMIT 50",
+        )?;
+        statement
+            .query_map(params![clinic, patient_id as i64], |row| {
+                Ok(json!({
+                    "at": row.get::<_, i64>(0)?,
+                    "actor_id": row.get::<_, i64>(1)?,
+                    "actor_name": row.get::<_, String>(2)?,
+                    "action": row.get::<_, String>(3)?,
+                }))
+            })?
+            .collect()
     }
 
     pub fn insert_protocol(
@@ -503,5 +558,32 @@ impl Store {
         let db = self.db.lock().expect("db lock");
         db.execute("DELETE FROM sessions WHERE token_hash = ?1", params![token_hash])?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audit_log_is_append_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("t.db")).unwrap();
+        let doctor = User {
+            id: 1,
+            clinic: "c".into(),
+            role: Role::Doctor,
+            login: "d".into(),
+            person_id: 7,
+            name: "Doc".into(),
+            branch_id: None,
+            password_hash: String::new(),
+        };
+        store.audit("c", 5, &doctor, "card").unwrap();
+        store.audit("c", 5, &doctor, "card").unwrap();
+        assert_eq!(store.patient_audit("c", 5).unwrap().len(), 1);
+        let db = store.db.lock().unwrap();
+        assert!(db.execute("DELETE FROM audit_log", []).is_err());
+        assert!(db.execute("UPDATE audit_log SET action = 'x'", []).is_err());
     }
 }

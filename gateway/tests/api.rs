@@ -534,6 +534,18 @@ async fn doctor_saves_protocol_and_only_author_edits_it() {
         .collect();
     assert_eq!(mine.len(), 1);
     assert_eq!(mine[0]["details"][0]["data"], json!("Кашель и насморк"));
+    h.get(&doctor, &format!("/api/doctor/patients/{MY_PATIENT}")).await;
+    h.get(&doctor, &format!("/api/doctor/patients/{MY_PATIENT}")).await;
+    let (status, access) = h.get(&patient, "/api/me/access").await;
+    assert_eq!(status, 200);
+    let actions: Vec<&str> = access
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(actions, ["card", "protocol"]);
+    assert_eq!(h.get(&doctor, "/api/me/access").await.0, 403);
 }
 
 #[tokio::test]
