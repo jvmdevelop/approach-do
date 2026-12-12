@@ -1,12 +1,21 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ComponentRef, type RefObject } from "react";
 import { Linking, Platform, StatusBar as SystemBar, useColorScheme, View } from "react-native";
+import Constants, { ExecutionEnvironment } from "expo-constants";
+import * as LocalAuthentication from "expo-local-authentication";
 import { getLocales } from "expo-localization";
+import * as SecureStore from "expo-secure-store";
 import { StatusBar } from "expo-status-bar";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { setReminders, type Reminder } from "./reminders";
 import { gateway, html } from "./web/bundle";
 
-type Message = { type: "open"; url: string } | { type: "reminders"; reminders: Reminder[] };
+type Message =
+  | { type: "open"; url: string }
+  | { type: "reminders"; reminders: Reminder[] }
+  | { type: "vault"; id: number; op: "get" | "set" | "delete"; key: string; value?: string }
+  | { type: "biometric"; id: number; op: "kind" | "check"; reason?: string; cancel?: string };
+
+type Request = Extract<Message, { id: number }>;
 
 const language = JSON.stringify(getLocales()[0]?.languageTag ?? "ru");
 const setup = `window.__MYDOC_LANGUAGE__ = ${language}; true;`;
@@ -17,7 +26,44 @@ function openLink(url: string) {
   if (/^https?:\/\//i.test(url)) void Linking.openURL(url).catch(() => undefined);
 }
 
-function receive(event: WebViewMessageEvent) {
+const VAULT_KEY = /^[A-Za-z0-9._-]{1,64}$/;
+const inExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+
+async function biometricKind() {
+  const [hardware, enrolled, types] = await Promise.all([
+    LocalAuthentication.hasHardwareAsync(),
+    LocalAuthentication.isEnrolledAsync(),
+    LocalAuthentication.supportedAuthenticationTypesAsync(),
+  ]);
+  if (!hardware || !enrolled) return null;
+  const face = types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION);
+  const finger = types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT);
+  if (Platform.OS === "ios") {
+    if (face) return inExpoGo ? null : "face";
+    return finger ? "fingerprint" : null;
+  }
+  if (finger && !face) return "fingerprint";
+  return types.length > 0 ? "biometric" : null;
+}
+
+async function answer(request: Request): Promise<unknown> {
+  if (request.type === "vault") {
+    if (!VAULT_KEY.test(request.key)) throw new Error("bad key");
+    if (request.op === "get") return SecureStore.getItemAsync(request.key);
+    if (request.op === "set") return SecureStore.setItemAsync(request.key, String(request.value ?? ""));
+    return SecureStore.deleteItemAsync(request.key);
+  }
+  if (request.op === "kind") return biometricKind();
+  const result = await LocalAuthentication.authenticateAsync({
+    promptMessage: request.reason,
+    cancelLabel: request.cancel,
+    disableDeviceFallback: true,
+    fallbackLabel: "",
+  });
+  return result.success;
+}
+
+function receive(event: WebViewMessageEvent, web: RefObject<ComponentRef<typeof WebView> | null>) {
   let message: Message;
   try {
     message = JSON.parse(event.nativeEvent.data);
@@ -26,12 +72,20 @@ function receive(event: WebViewMessageEvent) {
   }
   if (message.type === "open") openLink(message.url);
   if (message.type === "reminders" && Array.isArray(message.reminders)) setReminders(message.reminders);
+  if ((message.type === "vault" || message.type === "biometric") && Number.isInteger(message.id)) {
+    const id = message.id;
+    void answer(message)
+      .then((value) => ({ ok: true, value: value ?? null }))
+      .catch((error: unknown) => ({ ok: false, error: String(error) }))
+      .then((reply) => web.current?.injectJavaScript(`window.__MYDOC_REPLY__?.(${id}, ${JSON.stringify(reply)}); true;`));
+  }
 }
 
 export default function App() {
   const dark = useColorScheme() === "dark";
   const background = dark ? "#0b111c" : "#f4f6fa";
   const started = useRef(false);
+  const web = useRef<ComponentRef<typeof WebView>>(null);
   const [run, setRun] = useState(0);
 
   function restart() {
@@ -44,10 +98,11 @@ export default function App() {
       <StatusBar style="auto" />
       <WebView
         key={run}
+        ref={web}
         source={source}
         originWhitelist={["*"]}
         injectedJavaScriptBeforeContentLoaded={setup}
-        onMessage={receive}
+        onMessage={(event) => receive(event, web)}
         onLoadEnd={() => {
           started.current = true;
         }}

@@ -16,14 +16,23 @@
     "ios": {
       "bundleIdentifier": "kz.mydoc.app",
       "supportsTablet": false,
-      "infoPlist": {}
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Face ID нужен, чтобы входить в MyDoc без кода."
+      }
     },
     "android": {
       "package": "kz.mydoc.app"
     },
     "plugins": [
       "expo-localization",
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Face ID нужен, чтобы входить в MyDoc без кода."
+        }
+      ]
     ],
     "extra": {
       "eas": {

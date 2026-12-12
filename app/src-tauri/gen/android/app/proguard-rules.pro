@@ -24,3 +24,7 @@
 -keep class kz.mydoc.app.SavePasswordArgs { *; }
 -if class androidx.credentials.CredentialManager
 -keep class androidx.credentials.playservices.** { *; }
+-keep class kz.mydoc.app.LockPlugin { *; }
+-keep class kz.mydoc.app.VaultKeyArgs { *; }
+-keep class kz.mydoc.app.VaultSetArgs { *; }
+-keep class kz.mydoc.app.BiometricArgs { *; }

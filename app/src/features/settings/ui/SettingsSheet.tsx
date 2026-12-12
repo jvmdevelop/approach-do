@@ -22,10 +22,13 @@ import {
   type LanguagePreference,
 } from "../../../shared/i18n/config";
 import { useThemePreference, type ThemePreference } from "../../../app/providers/AppTheme";
+import { useSession } from "../../../entities/session/model/session";
+import { LockSettings } from "../../app-lock/ui/LockSettings";
 
 export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const theme = useThemePreference();
+  const { session } = useSession();
   const language = getLanguagePreference();
   const systemLabel = languageOptions.find((item) => item.code === systemLanguage())?.label;
   const languages: { value: LanguagePreference; label: string; hint?: string }[] = [
@@ -108,6 +111,7 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
             );
           })}
         </List>
+        {session && <LockSettings />}
       </Box>
     </Drawer>
   );

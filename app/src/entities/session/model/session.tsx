@@ -4,6 +4,7 @@ import { api } from "../../../shared/api/gateway";
 import { setAuthToken, setUnauthorizedHandler } from "../../../shared/api/transport";
 import { setReminders } from "../../../shared/lib/reminders";
 import { clearCache } from "../../../shared/lib/useResource";
+import { clearLock } from "../../../shared/lib/appLock";
 
 export type Role = SessionUser["role"];
 
@@ -60,6 +61,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
     setAuthToken(null);
     persist(null);
     setReminders([]);
+    void clearLock();
     setSession(null);
   }, []);
 
