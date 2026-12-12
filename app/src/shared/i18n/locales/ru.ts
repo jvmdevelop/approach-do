@@ -138,6 +138,9 @@ export const ru = {
     moved: "Запись перенесена",
   },
   visits: {
+    followUpTitle: "Повторный приём {{date}}",
+    followUpText: "Назначил врач {{doctor}}",
+    followUpCta: "Выбрать время",
     move: "Перенести",
     moveTitle: "Перенос записи",
     moveFrom: "Сейчас",
@@ -209,6 +212,7 @@ export const ru = {
     price: "Стоимость",
   },
   protocol: {
+    followUp: "Повторный приём",
     consultation: "Консультация",
     ultrasound: "УЗИ",
     note: "Справка",

@@ -1,5 +1,16 @@
 export type ProtocolField = { label: string; value: string };
 
+const FOLLOW_UP =
+  /(?:повторн\S*\s+(?:при[её]м|явка|осмотр)|қайта қабылдау|follow-up visit)\D{0,40}?(\d{2})\.(\d{2})\.(\d{4})/iu;
+
+export function followUpDate(details: { group_name: string; data: string }[]) {
+  for (const detail of details) {
+    const match = `${detail.group_name}: ${detail.data}`.match(FOLLOW_UP);
+    if (match) return `${match[3]}-${match[2]}-${match[1]}`;
+  }
+  return null;
+}
+
 const HTML = /<\/?[a-z][^>]*>|&(?:[a-z]+|#\d+);/i;
 
 function unserialize(source: string): unknown {

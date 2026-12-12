@@ -140,6 +140,9 @@ export const kz: Messages = {
     moved: "Жазылу ауыстырылды",
   },
   visits: {
+    followUpTitle: "Қайта қабылдау {{date}}",
+    followUpText: "Тағайындаған дәрігер {{doctor}}",
+    followUpCta: "Уақыт таңдау",
     move: "Ауыстыру",
     moveTitle: "Жазылуды ауыстыру",
     moveFrom: "Қазіргі уақыт",
@@ -211,6 +214,7 @@ export const kz: Messages = {
     price: "Құны",
   },
   protocol: {
+    followUp: "Қайта қабылдау",
     consultation: "Кеңес",
     ultrasound: "УДЗ",
     note: "Анықтама",

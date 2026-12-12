@@ -7,7 +7,7 @@ import type { Seeing } from "../../../shared/api/types";
 import { errorText } from "../../../shared/ui/states";
 
 const TEMPLATES = {
-  consultation: ["complaints", "anamnesis", "exam", "diagnosis", "recommendations"],
+  consultation: ["complaints", "anamnesis", "exam", "diagnosis", "recommendations", "followUp"],
   ultrasound: ["description", "conclusion", "recommendations"],
   note: ["noteText"],
 } as const;
@@ -15,6 +15,9 @@ const TEMPLATES = {
 const REQUIRED = ["complaints", "diagnosis", "description", "conclusion", "noteText"] as const;
 
 type Template = keyof typeof TEMPLATES;
+
+const toIso = (value: string) => value.replace(/^(\d{2})\.(\d{2})\.(\d{4})$/, "$3-$2-$1");
+const fromIso = (value: string) => value.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3.$2.$1");
 
 type ProtocolEditorProps = {
   patientId: number;
@@ -39,6 +42,7 @@ export function ProtocolEditor({ patientId, patientName, seeing, onClose, onSave
     : TEMPLATES[template].map((key) => t(`protocol.${key}`));
   const filled = names.some((name) => texts[name]?.trim());
   const requiredNames = new Set<string>(REQUIRED.map((key) => t(`protocol.${key}`)));
+  const dateName = t("protocol.followUp");
   const missing = names.filter((name) => requiredNames.has(name) && !texts[name]?.trim());
   const changed = seeing ? seeing.details.some((d) => (texts[d.group_name] ?? "") !== d.data) : filled;
 
@@ -128,22 +132,35 @@ export function ProtocolEditor({ patientId, patientName, seeing, onClose, onSave
           </Stack>
         )}
         <Stack spacing={2}>
-          {names.map((name) => (
-            <TextField
-              key={name}
-              label={name}
-              required={requiredNames.has(name)}
-              error={checked && missing.includes(name)}
-              helperText={checked && missing.includes(name) ? t("auth.required") : undefined}
-              value={texts[name] ?? ""}
-              onChange={(event) => setTexts({ ...texts, [name]: event.target.value })}
-              disabled={saving}
-              multiline
-              minRows={2}
-              fullWidth
-              slotProps={{ htmlInput: { maxLength: 5000 } }}
-            />
-          ))}
+          {names.map((name) =>
+            name === dateName ? (
+              <TextField
+                key={name}
+                type="date"
+                label={name}
+                value={toIso(texts[name] ?? "")}
+                onChange={(event) => setTexts({ ...texts, [name]: fromIso(event.target.value) })}
+                disabled={saving}
+                fullWidth
+                slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: new Date().toISOString().slice(0, 10) } }}
+              />
+            ) : (
+              <TextField
+                key={name}
+                label={name}
+                required={requiredNames.has(name)}
+                error={checked && missing.includes(name)}
+                helperText={checked && missing.includes(name) ? t("auth.required") : undefined}
+                value={texts[name] ?? ""}
+                onChange={(event) => setTexts({ ...texts, [name]: event.target.value })}
+                disabled={saving}
+                multiline
+                minRows={2}
+                fullWidth
+                slotProps={{ htmlInput: { maxLength: 5000 } }}
+              />
+            ),
+          )}
         </Stack>
         {error && (
           <Alert severity="error" sx={{ mt: 2 }}>

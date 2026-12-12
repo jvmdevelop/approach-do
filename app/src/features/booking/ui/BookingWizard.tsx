@@ -49,6 +49,7 @@ export function BookingWizard({ clinic, branchId, book, onDone, preset, details,
   const [created, setCreated] = useState<CreatedAppointment | null>(null);
   const [filter, setFilter] = useState(NO_FILTER);
   const [pending, setPending] = useState(preset ?? null);
+  const [wanted, setWanted] = useState<string | null>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const steps: Step[] = ["service", "doctor", "time", ...(details ? ["details" as const] : []), "confirm"];
   const index = steps.indexOf(step);
@@ -81,10 +82,26 @@ export function BookingWizard({ clinic, branchId, book, onDone, preset, details,
     } else if (doctors.data) {
       const known = doctors.data.find((item) => item.id === pending.staffId);
       if (known) setStaff(known);
+      if (known && pending.date) {
+        setDate(pending.date);
+        setWanted(pending.date);
+      }
       setStep(known ? "time" : "doctor");
       setPending(null);
     }
   }, [pending, branchId, service, services.data, services.error, doctors.data, doctors.error]);
+
+  useEffect(() => {
+    if (!wanted || !current || current.date !== wanted) return;
+    setWanted(null);
+    if (current.slots.length > 0 || current.available_dates.length === 0) return;
+    const days = current.available_dates;
+    const target = Date.parse(wanted);
+    const nearest = days.reduce((best, day) =>
+      Math.abs(Date.parse(day) - target) < Math.abs(Date.parse(best) - target) ? day : best,
+    );
+    setDate(nearest);
+  }, [wanted, current]);
 
   function go(next: Step) {
     setSubmitError(null);

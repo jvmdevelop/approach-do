@@ -140,6 +140,9 @@ export const en: Messages = {
     moved: "Visit moved",
   },
   visits: {
+    followUpTitle: "Follow-up visit {{date}}",
+    followUpText: "Set by {{doctor}}",
+    followUpCta: "Choose a time",
     move: "Reschedule",
     moveTitle: "Reschedule visit",
     moveFrom: "Current time",
@@ -212,6 +215,7 @@ export const en: Messages = {
     price: "Price",
   },
   protocol: {
+    followUp: "Follow-up visit",
     consultation: "Consultation",
     ultrasound: "Ultrasound",
     note: "Certificate",

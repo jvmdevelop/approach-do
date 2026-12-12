@@ -49,6 +49,7 @@ export function TimeStep({ availability, current, date, slot, onDate, onSlot, on
           return (
             <Button
               key={day}
+              ref={selected ? (node) => node?.scrollIntoView({ block: "nearest", inline: "center" }) : undefined}
               variant={selected ? "contained" : "outlined"}
               aria-pressed={selected}
               onClick={() => {

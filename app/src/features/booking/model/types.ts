@@ -9,6 +9,6 @@ export type BookingDetails = {
   summary: { label: string; value: string }[];
 };
 
-export type BookingPreset = { serviceId: number; staffId: number };
+export type BookingPreset = { serviceId: number; staffId: number; date?: string };
 
 export type Choice = { service: BookingService; staff: BookingStaff };

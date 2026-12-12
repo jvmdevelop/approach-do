@@ -22,6 +22,7 @@ import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import EditCalendarOutlinedIcon from "@mui/icons-material/EditCalendarOutlined";
 import EventBusyOutlinedIcon from "@mui/icons-material/EventBusyOutlined";
+import EventRepeatOutlinedIcon from "@mui/icons-material/EventRepeatOutlined";
 import ReplayRoundedIcon from "@mui/icons-material/ReplayRounded";
 import HistoryToggleOffRoundedIcon from "@mui/icons-material/HistoryToggleOffRounded";
 import MoreHorizRoundedIcon from "@mui/icons-material/MoreHorizRounded";
@@ -32,12 +33,15 @@ import {
   absoluteTime,
   firstName,
   formatDate,
+  formatIsoDate,
   formatMoney,
   formatTime,
   initials,
+  isoDay,
   relativeDay,
   shortName,
 } from "../../../shared/lib/format";
+import { followUpDate } from "../../../shared/lib/protocol";
 import { setReminders } from "../../../shared/lib/reminders";
 import { invalidate, useResource } from "../../../shared/lib/useResource";
 import { ErrorState, LoadingList, SectionTitle, errorText } from "../../../shared/ui/states";
@@ -70,6 +74,7 @@ export function VisitsPage({ onBook, onBookAgain }: VisitsPageProps) {
   const { session } = useActiveSession();
   const clinic = session.clinic.id;
   const journal = useResource(`${clinic}:journal:patient:${session.personId}`, api.visits);
+  const seeings = useResource(`${clinic}:seeings:patient:${session.personId}`, api.seeings);
   const waiting = Boolean(
     journal.data?.some((r) => r.waiting && r.rec_status === 1 && absoluteTime(r.day, r.timefrom) > Date.now() / 1000),
   );
@@ -220,6 +225,20 @@ export function VisitsPage({ onBook, onBookAgain }: VisitsPageProps) {
     .filter((r) => !upcoming.includes(r))
     .sort((a, b) => absoluteTime(b.day, b.timefrom) - absoluteTime(a.day, a.timefrom));
   const [next, ...later] = upcoming;
+  const followUp = (seeings.data ?? [])
+    .filter((s) => s.status === 1)
+    .sort((a, b) => b.create_date - a.create_date)
+    .map((s) => ({ doctorId: s.user_id, date: followUpDate(s.details) }))
+    .find((item) => item.date && item.date >= isoDay(now));
+  const booked = (date: string, doctorId: number) =>
+    upcoming.some(
+      (r) => r.master_id === doctorId && Math.abs(r.day - Date.parse(`${date}T00:00:00Z`) / 1000) <= 7 * 86400,
+    );
+  const followUpVisit =
+    followUp?.date && !booked(followUp.date, followUp.doctorId)
+      ? [...upcoming, ...past].find((r) => r.master_id === followUp.doctorId)
+      : undefined;
+  const followUpPreset = followUpVisit && presetOf(followUpVisit);
 
   return (
     <>
@@ -234,6 +253,32 @@ export function VisitsPage({ onBook, onBookAgain }: VisitsPageProps) {
           onFailed={reloadOffers}
         />
       ))}
+
+      {followUp?.date && followUpPreset && (
+        <Alert
+          severity="info"
+          icon={<EventRepeatOutlinedIcon />}
+          sx={{ mt: 2, borderRadius: 4, alignItems: "center" }}
+          action={
+            <Button
+              color="inherit"
+              size="small"
+              onClick={() => onBookAgain({ ...followUpPreset, date: followUp.date ?? undefined })}
+            >
+              {t("visits.followUpCta")}
+            </Button>
+          }
+        >
+          <Typography sx={{ fontWeight: 600 }}>
+            {t("visits.followUpTitle", {
+              date: formatIsoDate(followUp.date, i18n.language, { day: "numeric", month: "long" }),
+            })}
+          </Typography>
+          <Typography variant="body2">
+            {t("visits.followUpText", { doctor: shortName(staff.get(followUp.doctorId) ?? "") })}
+          </Typography>
+        </Alert>
+      )}
 
       {next ? (
         <NextVisit
