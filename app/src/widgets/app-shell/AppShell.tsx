@@ -137,7 +137,7 @@ export function AppShell<K extends string>({ tabs, active, onChange, children }:
               )}
             </Box>
           </Box>
-          <NotificationBell />
+          {session.role !== "manager" && <NotificationBell />}
           <IconButton
             onClick={(event) => setProfileAnchor(event.currentTarget)}
             aria-label={session.name}
@@ -175,7 +175,7 @@ export function AppShell<K extends string>({ tabs, active, onChange, children }:
         <Box sx={{ px: 2, py: 1 }}>
           <Typography sx={{ fontWeight: 700 }}>{session.name}</Typography>
           <Typography variant="body2" color="text.secondary">
-            {t(session.role === "patient" ? "common.patient" : "common.doctor")} · {session.clinic.name}
+            {t(`common.${session.role}`)} · {session.clinic.name}
           </Typography>
         </Box>
         <Divider />

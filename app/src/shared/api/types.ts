@@ -207,7 +207,64 @@ export type CancelledAppointment = {
   cancelled_at: string;
 };
 
-export type Role = "patient" | "doctor";
+export type Role = "patient" | "doctor" | "manager";
+
+export type Tally = {
+  records: number;
+  arrived: number;
+  missed: number;
+  waiting: number;
+  cancelled: number;
+  booked: number;
+  revenue: number;
+  planned: number;
+};
+
+export type PulseSlot = { from: number; to: number; status?: number; request?: boolean; clinic?: string };
+
+export type PulseDoctor = {
+  id: number;
+  name: string | null;
+  position: string | null;
+  tally: Tally;
+  shift: number;
+  hours: [number, number] | null;
+  free_slots: number;
+  next_free: string | null;
+  timeline: PulseSlot[];
+  linked: string[];
+};
+
+export type PulseEvent = {
+  at: number;
+  kind: "created" | "moved" | "cancelled";
+  doctor: string | null;
+  visit_day: string | null;
+  visit_time: string | null;
+};
+
+export type Pulse = {
+  day: string;
+  totals: Tally;
+  shift: number;
+  free_slots: number;
+  doctors: PulseDoctor[];
+  week: { day: string; tally: Tally }[];
+  events: PulseEvent[];
+};
+
+export type AppStats = {
+  days: number;
+  confirmed: number;
+  refilled: number;
+  waiting: number;
+  protocols: number;
+  sent: number;
+  accounts: number;
+  requests: number;
+};
+
+export type ClinicAuditEntry = AccessEntry & { patient_id: number };
 
 export type SessionUser = { role: Role; clinic: Clinic; personId: number; name: string; branchId: number | null };
 

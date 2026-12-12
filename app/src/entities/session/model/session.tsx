@@ -24,7 +24,7 @@ function isSession(value: unknown): value is Session {
   const v = value as Session;
   return (
     Boolean(v) &&
-    (v.role === "patient" || v.role === "doctor") &&
+    (v.role === "patient" || v.role === "doctor" || v.role === "manager") &&
     typeof v.personId === "number" &&
     typeof v.clinic?.id === "string" &&
     typeof v.token === "string"

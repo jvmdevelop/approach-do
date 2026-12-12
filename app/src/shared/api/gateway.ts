@@ -28,6 +28,9 @@ import type {
   SessionUser,
   StaffName,
   AccessEntry,
+  AppStats,
+  ClinicAuditEntry,
+  Pulse,
 } from "./types";
 
 function qs(params: Record<string, string | number | undefined>) {
@@ -82,6 +85,10 @@ export const api = {
   cancel: (id: number) => request<CancelledAppointment>("DELETE", `/api/me/appointments/${id}`),
 
   notifications: () => request<Notification[]>("GET", "/api/notifications"),
+  pulse: (day: string, branchId?: number) =>
+    request<Pulse>("GET", `/api/manager/pulse${qs({ day, branch_id: branchId })}`),
+  appStats: () => request<AppStats>("GET", "/api/manager/app"),
+  clinicAudit: () => request<ClinicAuditEntry[]>("GET", "/api/manager/audit"),
   doctorPatients: () => request<DoctorPatient[]>("GET", "/api/doctor/patients"),
   schedule: (day: string) => request<Schedule>("GET", `/api/doctor/schedule${qs({ day })}`),
   patient: (id: number) => request<Patient>("GET", `/api/doctor/patients/${id}`),

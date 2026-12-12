@@ -383,13 +383,121 @@ function workingSlots(clinic: ClinicData, staffId: number, day: number, duration
 
 type DemoUser = {
   clinic: ClinicData;
-  role: "patient" | "doctor";
+  role: "patient" | "doctor" | "manager";
   personId: number;
   name: string;
   branchId: number | null;
 };
 
 const registered = new Map<string, DemoUser>();
+
+const MANAGER_NAME = "Руководитель клиники";
+const SHIFT: [number, number] = [9 * 3600, 18 * 3600];
+
+function emptyTally() {
+  return { records: 0, arrived: 0, missed: 0, waiting: 0, cancelled: 0, booked: 0, revenue: 0, planned: 0 };
+}
+
+function addTally(tally: ReturnType<typeof emptyTally>, record: JournalRecord) {
+  if (record.rec_status === 0) {
+    tally.cancelled += 1;
+    return;
+  }
+  const cost = record.details.filter((d) => d.detail_status !== 0).reduce((sum, d) => sum + Number(d.cost), 0);
+  tally.records += 1;
+  tally.planned += cost;
+  tally.booked += record.timeto - record.timefrom;
+  if (record.status === 2) {
+    tally.arrived += 1;
+    tally.revenue += cost;
+  } else if (record.status === 3) tally.missed += 1;
+  else tally.waiting += 1;
+}
+
+function managerRoute(clinic: ClinicData, path: string, q: URLSearchParams): Raw {
+  if (path === "/api/manager/app")
+    return ok({ days: 30, confirmed: 4, refilled: 2, waiting: 1, protocols: 6, sent: 0, accounts: 3, requests: 0 });
+  if (path === "/api/manager/audit")
+    return ok(
+      clinic.users
+        .slice(0, 2)
+        .flatMap((u, i) => [
+          {
+            at: today + 10 * 3600 + i * 900,
+            actor_id: u.id,
+            actor_name: u.fullname,
+            action: "card",
+            patient_id: clinic.patients[i]?.id ?? 0,
+          },
+          {
+            at: today + 10 * 3600 + i * 900 + 600,
+            actor_id: u.id,
+            actor_name: u.fullname,
+            action: "protocol",
+            patient_id: clinic.patients[i]?.id ?? 0,
+          },
+        ])
+        .sort((a, b) => b.at - a.at),
+    );
+  if (path !== "/api/manager/pulse") return fail(404, "not_found");
+  const day = parseDay(q.get("day") ?? isoDay(today));
+  const branch = q.get("branch_id") ? Number(q.get("branch_id")) : null;
+  const inBranch = (branchId: number) => branch === null || branchId === branch;
+  const weekday = new Date((day + ALMATY_OFFSET) * 1000).getUTCDay();
+  const records = clinic.journal.filter((r) => r.day === day && inBranch(r.branch_id));
+  const totals = emptyTally();
+  let shiftTotal = 0;
+  let freeTotal = 0;
+  const doctors = clinic.staff
+    .filter((s) => inBranch(s.branch_id))
+    .map((s) => {
+      const mine = records.filter((r) => r.master_id === s.id);
+      const tally = emptyTally();
+      mine.forEach((r) => addTally(tally, r));
+      const shift = weekday === 0 ? 0 : SHIFT[1] - SHIFT[0];
+      const free = weekday === 0 || day < today ? [] : workingSlots(clinic, s.id, day, 1800);
+      const elsewhere = busyElsewhere(clinic, s.id, day);
+      Object.entries(tally).forEach(([key, value]) => {
+        totals[key as keyof typeof totals] += value;
+      });
+      shiftTotal += shift;
+      freeTotal += free.length;
+      return {
+        id: s.id,
+        name: s.fullname,
+        position: s.position,
+        tally,
+        shift,
+        hours: shift ? SHIFT : null,
+        free_slots: free.length,
+        next_free: free[0]?.from_time ?? null,
+        timeline: [
+          ...mine
+            .filter((r) => r.rec_status !== 0)
+            .map((r) => ({ from: r.timefrom, to: r.timeto, status: r.status, request: false })),
+          ...elsewhere.map((b) => ({ from: b.timefrom, to: b.timeto, clinic: b.clinic })),
+        ].sort((a, b) => a.from - b.from),
+        linked: linkedClinics(clinic, s.id).map((other) => other.clinic.name),
+      };
+    })
+    .filter((d) => d.shift > 0 || d.tally.records + d.tally.cancelled > 0);
+  const week = Array.from({ length: 14 }, (_, i) => {
+    const date = day + (i - 6) * DAY;
+    const tally = emptyTally();
+    clinic.journal.filter((r) => r.day === date && inBranch(r.branch_id)).forEach((r) => addTally(tally, r));
+    return { day: isoDay(date), tally };
+  });
+  const events = notes
+    .filter((n) => n.at >= day && n.at < day + DAY)
+    .map((n) => ({
+      at: n.at,
+      kind: n.kind,
+      doctor: clinic.users.find((u) => u.id === n.master_id)?.fullname ?? null,
+      visit_day: isoDay(n.day),
+      visit_time: hm(n.timefrom),
+    }));
+  return ok({ day: isoDay(day), totals, shift: shiftTotal, free_slots: freeTotal, doctors, week, events });
+}
 
 function sessionFor(user: DemoUser) {
   const token = `demo.${user.clinic.clinic.id}.${user.role}.${user.personId}`;
@@ -406,11 +514,12 @@ function sessionFor(user: DemoUser) {
 }
 
 function fromToken(token: string | null): DemoUser | null {
-  const match = token?.match(/^demo\.(clinic-\d+)\.(patient|doctor)\.(\d+)$/);
+  const match = token?.match(/^demo\.(clinic-\d+)\.(patient|doctor|manager)\.(\d+)$/);
   if (!match) return null;
   const clinic = data.find((d) => d.clinic.id === match[1]);
   if (!clinic) return null;
   const personId = Number(match[3]);
+  if (match[2] === "manager") return { clinic, role: "manager", personId: 0, name: MANAGER_NAME, branchId: null };
   if (match[2] === "doctor") {
     const user = clinic.users.find((u) => u.id === personId);
     return user ? { clinic, role: "doctor", personId, name: user.fullname, branchId: null } : null;
@@ -549,6 +658,10 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
     const clinic = data.find((d) => d.clinic.id === input.clinic);
     if (!clinic) return fail(404, "unknown_clinic");
     if (!String(input.password ?? "")) return fail(401, "invalid_credentials");
+    if (input.role === "manager")
+      return String(input.login).trim().toLowerCase() === "director"
+        ? ok(sessionFor({ clinic, role: "manager", personId: 0, name: MANAGER_NAME, branchId: null }))
+        : fail(401, "invalid_credentials");
     if (input.role === "doctor") {
       const user = clinic.users.find((u) => u.username === String(input.login).trim().toLowerCase());
       return user
@@ -611,6 +724,12 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
   if (path === "/api/auth/me") return ok(sessionFor(user).user);
   if (path === "/api/dir/services") return ok(clinic.services);
   if (path === "/api/dir/staff") return ok(clinic.users.map((u) => ({ id: u.id, fullname: u.fullname })));
+
+  if (path.startsWith("/api/manager/")) {
+    if (user.role !== "manager") return fail(403, "forbidden");
+    return managerRoute(clinic, path, q);
+  }
+  if (user.role === "manager") return path === "/api/notifications" ? ok([]) : fail(403, "forbidden");
 
   if (path === "/api/notifications")
     return ok(

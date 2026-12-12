@@ -31,6 +31,7 @@ import { ConsentNote } from "../../privacy/ui/ConsentNote";
 const DEMO_CLINIC = "demo";
 const DEMO_PATIENT = "+7 701 000 00 01";
 const DEMO_DOCTOR = "isaeva";
+const DEMO_MANAGER = "director";
 const DEMO_PASSWORD = "demo1234";
 
 export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
@@ -81,7 +82,7 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
   function tryAs(next: Role) {
     if (!demoClinic) return;
     setError(null);
-    const identifier = next === "patient" ? DEMO_PATIENT : DEMO_DOCTOR;
+    const identifier = next === "patient" ? DEMO_PATIENT : next === "doctor" ? DEMO_DOCTOR : DEMO_MANAGER;
     void enter({ role: next, clinic: demoClinic, identifier, password: DEMO_PASSWORD }, false);
   }
 
@@ -120,6 +121,9 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
                 {t("auth.tryDoctor")}
               </Button>
             </Stack>
+            <Button fullWidth variant="outlined" disabled={pending} onClick={() => tryAs("manager")} sx={{ mt: 1.25 }}>
+              {t("auth.tryManager")}
+            </Button>
           </Box>
         )}
         <ToggleButtonGroup
@@ -132,6 +136,7 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
         >
           <ToggleButton value="patient">{t("auth.patient")}</ToggleButton>
           <ToggleButton value="doctor">{t("auth.doctor")}</ToggleButton>
+          <ToggleButton value="manager">{t("auth.manager")}</ToggleButton>
         </ToggleButtonGroup>
         {clinics.error && !clinics.loading && (
           <Alert

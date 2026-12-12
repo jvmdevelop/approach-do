@@ -11,7 +11,7 @@ import { EmptyState, ErrorState, LoadingList } from "../../../shared/ui/states";
 import { useActiveSession } from "../../../entities/session/model/session";
 import { usePatient, useServiceNames } from "../../../entities/clinic/model/directory";
 import { VisitStatus } from "../../../entities/visit/ui/VisitCard";
-import { DateNavigator } from "./DateNavigator";
+import { DateNavigator } from "../../../widgets/date-navigator/DateNavigator";
 
 const MIN_GAP = 15 * 60;
 

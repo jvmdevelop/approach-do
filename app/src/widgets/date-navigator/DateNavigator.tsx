@@ -4,7 +4,7 @@ import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { useTranslation } from "react-i18next";
-import { almatyToday } from "../../../shared/lib/format";
+import { almatyToday } from "../../shared/lib/format";
 import {
   DAY,
   dayOfMonth,
@@ -15,7 +15,7 @@ import {
   weekDays,
   weekdayLabels,
   weekdayShort,
-} from "../../../shared/lib/calendar";
+} from "../../shared/lib/calendar";
 
 type Props = { day: number; onChange: (day: number) => void };
 
