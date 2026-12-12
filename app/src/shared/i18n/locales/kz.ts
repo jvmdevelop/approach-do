@@ -273,6 +273,14 @@ export const kz: Messages = {
     discard: "Жабу",
   },
   seeings: {
+    pdf: "PDF сақтау",
+    pdfTitle: "Қарау хаттамасы",
+    pdfPatient: "Пациент",
+    pdfDoctor: "Дәрігер",
+    pdfDate: "Қабылдау күні",
+    pdfNote:
+      "MyDoc қолданбасынан алынған хаттаманың электрондық көшірмесі. Дәрігердің қолы мен мөрі бар құжатты клиника береді.",
+    pdfFailed: "Файлды дайындау мүмкін болмады",
     accessTitle: "Картаңызды кім ашты",
     accessCard: "Картаны ашты",
     accessProtocol: "Хаттаманы сақтады",

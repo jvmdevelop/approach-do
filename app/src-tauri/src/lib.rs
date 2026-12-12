@@ -1,3 +1,4 @@
+mod documents;
 mod gateway;
 mod lock;
 mod passwords;
@@ -10,6 +11,7 @@ pub fn run() {
         .manage(Gateway::from_environment())
         .plugin(passwords::init())
         .plugin(lock::init())
+        .plugin(documents::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
@@ -22,6 +24,7 @@ pub fn run() {
             lock::vault_delete,
             lock::biometric_kind,
             lock::biometric_check,
+            documents::print_html,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

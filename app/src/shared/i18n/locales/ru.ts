@@ -271,6 +271,13 @@ export const ru = {
     discard: "Закрыть",
   },
   seeings: {
+    pdf: "Сохранить PDF",
+    pdfTitle: "Протокол осмотра",
+    pdfPatient: "Пациент",
+    pdfDoctor: "Врач",
+    pdfDate: "Дата приёма",
+    pdfNote: "Электронная копия протокола из приложения MyDoc. Документ с подписью врача и печатью выдаёт клиника.",
+    pdfFailed: "Не удалось подготовить файл",
     accessTitle: "Кто открывал вашу карту",
     accessCard: "Открыл(а) карту",
     accessProtocol: "Сохранил(а) протокол",

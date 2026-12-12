@@ -1,12 +1,69 @@
-import { Box, Stack, Typography } from "@mui/material";
+import { useState } from "react";
+import { Box, Button, Stack, Typography } from "@mui/material";
+import PictureAsPdfOutlinedIcon from "@mui/icons-material/PictureAsPdfOutlined";
 import { useTranslation } from "react-i18next";
 import { api } from "../../../shared/api/gateway";
 import { formatDate, formatTime, shortName } from "../../../shared/lib/format";
 import { useResource } from "../../../shared/lib/useResource";
 import { EmptyState, ErrorState, LoadingList, SectionTitle } from "../../../shared/ui/states";
 import { useActiveSession } from "../../../entities/session/model/session";
-import { useStaffNames } from "../../../entities/clinic/model/directory";
+import { useBranches, useStaffNames } from "../../../entities/clinic/model/directory";
+import { seeingDocument } from "../../../entities/seeing/lib/seeingDocument";
+import { shareDocument } from "../../../shared/lib/shareDocument";
+import type { Seeing } from "../../../shared/api/types";
 import { SeeingCard } from "../../../entities/seeing/ui/SeeingCard";
+
+function PdfButton({ seeing, doctor }: { seeing: Seeing; doctor?: string }) {
+  const { t, i18n } = useTranslation();
+  const { session } = useActiveSession();
+  const branches = useBranches(session.clinic.id);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function share() {
+    setBusy(true);
+    setFailed(false);
+    const branch = branches.data?.find((item) => item.id === seeing.branch_id);
+    const html = seeingDocument({
+      seeing,
+      language: i18n.language,
+      clinic: session.clinic.name,
+      branch: branch?.name,
+      patient: session.name,
+      doctor,
+      labels: {
+        title: t("seeings.pdfTitle"),
+        patient: t("seeings.pdfPatient"),
+        doctor: t("seeings.pdfDoctor"),
+        date: t("seeings.pdfDate"),
+        note: t("seeings.pdfNote"),
+      },
+    });
+    try {
+      await shareDocument(
+        html,
+        `${t("seeings.pdfTitle")} ${new Date(seeing.create_date * 1000).toISOString().slice(0, 10)}`,
+      );
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Stack spacing={0.5}>
+      <Button variant="outlined" startIcon={<PictureAsPdfOutlinedIcon />} loading={busy} onClick={() => void share()}>
+        {t("seeings.pdf")}
+      </Button>
+      {failed && (
+        <Typography variant="body2" color="error">
+          {t("seeings.pdfFailed")}
+        </Typography>
+      )}
+    </Stack>
+  );
+}
 
 export function SeeingsPage() {
   const { t, i18n } = useTranslation();
@@ -38,6 +95,7 @@ export function SeeingsPage() {
                 seeing={seeing}
                 author={staff.get(seeing.user_id)}
                 defaultOpen={index === 0}
+                action={<PdfButton seeing={seeing} doctor={staff.get(seeing.user_id)} />}
               />
             ))}
         </Stack>

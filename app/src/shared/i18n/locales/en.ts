@@ -274,6 +274,14 @@ export const en: Messages = {
     discard: "Close",
   },
   seeings: {
+    pdf: "Save PDF",
+    pdfTitle: "Visit protocol",
+    pdfPatient: "Patient",
+    pdfDoctor: "Doctor",
+    pdfDate: "Visit date",
+    pdfNote:
+      "Electronic copy of the protocol from the MyDoc app. The clinic issues the document signed by the doctor and stamped.",
+    pdfFailed: "Could not prepare the file",
     accessTitle: "Who opened your record",
     accessCard: "Opened the record",
     accessProtocol: "Saved a protocol",

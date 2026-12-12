@@ -6,7 +6,8 @@ export type ShellRequest =
   | { type: "vault"; op: "get" | "delete"; key: string }
   | { type: "vault"; op: "set"; key: string; value: string }
   | { type: "biometric"; op: "kind" }
-  | { type: "biometric"; op: "check"; reason: string; cancel: string };
+  | { type: "biometric"; op: "check"; reason: string; cancel: string }
+  | { type: "document"; html: string; title: string };
 
 type Reply = { ok: true; value?: unknown } | { ok: false; error?: string };
 

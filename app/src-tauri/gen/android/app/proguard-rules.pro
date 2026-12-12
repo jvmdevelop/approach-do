@@ -28,3 +28,5 @@
 -keep class kz.mydoc.app.VaultKeyArgs { *; }
 -keep class kz.mydoc.app.VaultSetArgs { *; }
 -keep class kz.mydoc.app.BiometricArgs { *; }
+-keep class kz.mydoc.app.DocumentsPlugin { *; }
+-keep class kz.mydoc.app.PrintArgs { *; }

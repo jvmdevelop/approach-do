@@ -16,6 +16,17 @@ export function formatTime(ts: number, language: string) {
   );
 }
 
+export function formatFullDate(ts: number, language: string) {
+  return new Intl.DateTimeFormat(locale(language), {
+    timeZone: TIME_ZONE,
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(ts * 1000));
+}
+
 export function formatDate(ts: number, language: string, withWeekday = true) {
   return new Intl.DateTimeFormat(locale(language), {
     timeZone: TIME_ZONE,

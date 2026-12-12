@@ -3,7 +3,9 @@ import { Linking, Platform, StatusBar as SystemBar, useColorScheme, View } from 
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as LocalAuthentication from "expo-local-authentication";
 import { getLocales } from "expo-localization";
+import * as Print from "expo-print";
 import * as SecureStore from "expo-secure-store";
+import * as Sharing from "expo-sharing";
 import { StatusBar } from "expo-status-bar";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { setReminders, type Reminder } from "./reminders";
@@ -13,7 +15,8 @@ type Message =
   | { type: "open"; url: string }
   | { type: "reminders"; reminders: Reminder[] }
   | { type: "vault"; id: number; op: "get" | "set" | "delete"; key: string; value?: string }
-  | { type: "biometric"; id: number; op: "kind" | "check"; reason?: string; cancel?: string };
+  | { type: "biometric"; id: number; op: "kind" | "check"; reason?: string; cancel?: string }
+  | { type: "document"; id: number; html: string; title: string };
 
 type Request = Extract<Message, { id: number }>;
 
@@ -46,7 +49,15 @@ async function biometricKind() {
   return types.length > 0 ? "biometric" : null;
 }
 
+async function shareDocument(html: string, title: string) {
+  const { uri } = await Print.printToFileAsync({ html });
+  if (!(await Sharing.isAvailableAsync())) return false;
+  await Sharing.shareAsync(uri, { UTI: "com.adobe.pdf", mimeType: "application/pdf", dialogTitle: title });
+  return true;
+}
+
 async function answer(request: Request): Promise<unknown> {
+  if (request.type === "document") return shareDocument(String(request.html), String(request.title));
   if (request.type === "vault") {
     if (!VAULT_KEY.test(request.key)) throw new Error("bad key");
     if (request.op === "get") return SecureStore.getItemAsync(request.key);
@@ -72,7 +83,7 @@ function receive(event: WebViewMessageEvent, web: RefObject<ComponentRef<typeof 
   }
   if (message.type === "open") openLink(message.url);
   if (message.type === "reminders" && Array.isArray(message.reminders)) setReminders(message.reminders);
-  if ((message.type === "vault" || message.type === "biometric") && Number.isInteger(message.id)) {
+  if ((message.type === "vault" || message.type === "biometric" || message.type === "document") && Number.isInteger(message.id)) {
     const id = message.id;
     void answer(message)
       .then((value) => ({ ok: true, value: value ?? null }))
