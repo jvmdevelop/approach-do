@@ -5,6 +5,8 @@ import { useTranslation } from "react-i18next";
 import { api } from "../../../shared/api/gateway";
 import type { Seeing } from "../../../shared/api/types";
 import { errorText } from "../../../shared/ui/states";
+import type { DictationKey } from "../../../shared/lib/dictation";
+import { DictationPanel } from "./DictationPanel";
 
 const TEMPLATES = {
   consultation: ["complaints", "anamnesis", "exam", "diagnosis", "recommendations", "followUp"],
@@ -44,6 +46,26 @@ export function ProtocolEditor({ patientId, patientName, seeing, onClose, onSave
   const requiredNames = new Set<string>(REQUIRED.map((key) => t(`protocol.${key}`)));
   const dateName = t("protocol.followUp");
   const missing = names.filter((name) => requiredNames.has(name) && !texts[name]?.trim());
+  const [dictated, setDictated] = useState<Set<string>>(new Set());
+  const dictationKeys = (Object.values(TEMPLATES).flat() as DictationKey[]).filter(
+    (key, index, all) => all.indexOf(key) === index && names.includes(t(`protocol.${key}`)),
+  );
+
+  function applyDictation(parts: Partial<Record<DictationKey, string>>) {
+    const next = { ...texts };
+    const touched: string[] = [];
+    for (const key of dictationKeys) {
+      const value = parts[key];
+      if (!value) continue;
+      const name = t(`protocol.${key}`);
+      next[name] = name === dateName || !next[name]?.trim() ? value : `${next[name].trim()}\n${value}`;
+      touched.push(name);
+    }
+    setTexts(next);
+    setDictated(new Set([...dictated, ...touched]));
+    return touched;
+  }
+
   const changed = seeing ? seeing.details.some((d) => (texts[d.group_name] ?? "") !== d.data) : filled;
 
   function requestClose() {
@@ -131,6 +153,7 @@ export function ProtocolEditor({ patientId, patientName, seeing, onClose, onSave
             ))}
           </Stack>
         )}
+        {dictationKeys.length > 0 && <DictationPanel keys={dictationKeys} disabled={saving} onApply={applyDictation} />}
         <Stack spacing={2}>
           {names.map((name) =>
             name === dateName ? (
@@ -142,6 +165,7 @@ export function ProtocolEditor({ patientId, patientName, seeing, onClose, onSave
                 onChange={(event) => setTexts({ ...texts, [name]: fromIso(event.target.value) })}
                 disabled={saving}
                 fullWidth
+                helperText={dictated.has(name) ? t("dictation.mark") : undefined}
                 slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: new Date().toISOString().slice(0, 10) } }}
               />
             ) : (
@@ -150,7 +174,13 @@ export function ProtocolEditor({ patientId, patientName, seeing, onClose, onSave
                 label={name}
                 required={requiredNames.has(name)}
                 error={checked && missing.includes(name)}
-                helperText={checked && missing.includes(name) ? t("auth.required") : undefined}
+                helperText={
+                  checked && missing.includes(name)
+                    ? t("auth.required")
+                    : dictated.has(name)
+                      ? t("dictation.mark")
+                      : undefined
+                }
                 value={texts[name] ?? ""}
                 onChange={(event) => setTexts({ ...texts, [name]: event.target.value })}
                 disabled={saving}

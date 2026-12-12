@@ -139,6 +139,18 @@ export const en: Messages = {
     consentBook: "By booking you agree to the",
     consentLink: "privacy policy",
   },
+  dictation: {
+    open: "Dictate the visit",
+    title: "Dictation",
+    hint: 'Tap the microphone on your phone keyboard and speak in order: "complains of ..., history ..., on exam ..., diagnosis ..., recommend ..., follow-up in two weeks". The text is split into fields on the phone and is not sent anywhere.',
+    placeholder:
+      "Complains of morning headaches. Diagnosis hypertension. Recommend a blood pressure diary. Follow-up in two weeks",
+    apply: "Fill the fields",
+    hide: "Hide",
+    filled: "Filled: {{fields}}. Check before saving.",
+    nothing: 'No keywords found. Start sections with "complains", "diagnosis", "recommend".',
+    mark: "From dictation, check it",
+  },
   nav: {
     visits: "Visits",
     book: "Book",
