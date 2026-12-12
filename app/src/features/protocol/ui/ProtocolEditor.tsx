@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Box, Button, Chip, Dialog, IconButton, Stack, TextField, Typography } from "@mui/material";
+import { Alert, alpha, Box, Button, Chip, Dialog, IconButton, Stack, TextField, Typography } from "@mui/material";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import { useTranslation } from "react-i18next";
 import { api } from "../../../shared/api/gateway";
@@ -190,11 +190,10 @@ export function ProtocolEditor({ patientId, patientName, seeing, onClose, onSave
         sx={{
           position: "sticky",
           bottom: 0,
-          bgcolor: "background.default",
-          borderTop: 1,
-          borderColor: "divider",
+          background: (theme) =>
+            `linear-gradient(${alpha(theme.palette.background.default, 0)}, ${theme.palette.background.default} 24px)`,
           px: 2,
-          pt: 1.5,
+          pt: 3,
           pb: "calc(12px + env(safe-area-inset-bottom))",
         }}
       >

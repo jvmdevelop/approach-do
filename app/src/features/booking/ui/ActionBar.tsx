@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Box } from "@mui/material";
+import { Box, alpha, type Theme } from "@mui/material";
 
 const STICKY = {
   position: "sticky",
@@ -8,11 +8,10 @@ const STICKY = {
   mx: -2,
   mt: 2,
   px: 2,
-  pt: 1.5,
+  pt: 3,
   pb: "calc(12px + env(safe-area-inset-bottom))",
-  bgcolor: "background.default",
-  borderTop: 1,
-  borderColor: "divider",
+  background: (theme: Theme) =>
+    `linear-gradient(${alpha(theme.palette.background.default, 0)}, ${theme.palette.background.default} 24px)`,
 };
 
 export function ActionBar({ sticky, children }: { sticky: boolean; children: ReactNode }) {

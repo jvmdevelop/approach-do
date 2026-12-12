@@ -63,16 +63,34 @@ export function AppShell<K extends string>({ tabs, active, onChange, children }:
       <AppBar
         position="sticky"
         elevation={0}
-        color="inherit"
+        color="transparent"
         sx={{
-          bgcolor: "background.paper",
-          color: "text.primary",
-          borderBottom: 1,
-          borderColor: "divider",
-          pt: "env(safe-area-inset-top)",
+          pt: "calc(8px + env(safe-area-inset-top))",
+          px: 2,
+          pb: 1.5,
+          background: (theme) =>
+            `linear-gradient(${theme.palette.background.default} 70%, ${alpha(theme.palette.background.default, 0)})`,
         }}
       >
-        <Toolbar sx={{ gap: 1.25, minHeight: { xs: 60 }, maxWidth: 640, width: "100%", mx: "auto", px: { xs: 2 } }}>
+        <Toolbar
+          disableGutters
+          sx={{
+            gap: 1.25,
+            minHeight: { xs: 60 },
+            maxWidth: 608,
+            width: "100%",
+            mx: "auto",
+            pl: 1.5,
+            pr: 1.25,
+            color: "text.primary",
+            bgcolor: "background.paper",
+            border: 1,
+            borderColor: "divider",
+            borderRadius: "30px",
+            boxShadow: (theme) =>
+              theme.palette.mode === "dark" ? "0 8px 28px rgba(0,0,0,.5)" : "0 8px 28px rgba(16,24,40,.12)",
+          }}
+        >
           <ButtonBase
             onClick={refresh}
             aria-label={t("common.refresh")}
@@ -85,37 +103,40 @@ export function AppShell<K extends string>({ tabs, active, onChange, children }:
             <Typography noWrap sx={{ fontSize: 14, fontWeight: 700, lineHeight: 1.2 }}>
               {session.clinic.name}
             </Typography>
-            {branch && (
-              <Chip
-                size="small"
-                icon={<PlaceOutlinedIcon />}
-                label={branch.short_name || branch.name}
-                onClick={branchList.length > 1 ? (event) => setBranchAnchor(event.currentTarget) : undefined}
-                sx={{
-                  mt: 0.25,
-                  height: 22,
-                  maxWidth: "100%",
-                  bgcolor: "transparent",
-                  px: 0,
-                  "& .MuiChip-label": { px: 0.5, fontSize: 12, color: "text.secondary" },
-                  "& .MuiChip-icon": { ml: 0, fontSize: 14 },
-                }}
-              />
-            )}
+            <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.25, minWidth: 0 }}>
+              {branch && (
+                <Chip
+                  size="small"
+                  icon={<PlaceOutlinedIcon />}
+                  label={branch.short_name || branch.name}
+                  onClick={branchList.length > 1 ? (event) => setBranchAnchor(event.currentTarget) : undefined}
+                  sx={{
+                    height: 22,
+                    minWidth: 0,
+                    bgcolor: "transparent",
+                    px: 0,
+                    "& .MuiChip-label": { px: 0.5, fontSize: 12, color: "text.secondary" },
+                    "& .MuiChip-icon": { ml: 0, fontSize: 14 },
+                  }}
+                />
+              )}
+              {isDemoMode() && (
+                <Chip
+                  size="small"
+                  label={t("common.demoBadge")}
+                  sx={{
+                    height: 18,
+                    flex: "none",
+                    fontSize: 11,
+                    borderRadius: "9px",
+                    bgcolor: (theme) => alpha(theme.palette.warning.main, 0.14),
+                    color: "warning.main",
+                    "& .MuiChip-label": { px: 0.75 },
+                  }}
+                />
+              )}
+            </Box>
           </Box>
-          {isDemoMode() && (
-            <Chip
-              size="small"
-              color="warning"
-              label={t("common.demoBadge")}
-              sx={{
-                height: 22,
-                fontSize: 11.5,
-                bgcolor: (theme) => alpha(theme.palette.warning.main, 0.14),
-                color: "warning.main",
-              }}
-            />
-          )}
           <NotificationBell />
           <IconButton
             onClick={(event) => setProfileAnchor(event.currentTarget)}
@@ -187,7 +208,7 @@ export function AppShell<K extends string>({ tabs, active, onChange, children }:
           maxWidth: 640,
           mx: "auto",
           px: 2,
-          pt: 2,
+          pt: 0.5,
           pb: "calc(104px + env(safe-area-inset-bottom))",
         }}
       >

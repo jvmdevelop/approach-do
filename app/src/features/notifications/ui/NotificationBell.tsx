@@ -64,29 +64,42 @@ export function NotificationBell() {
         </Badge>
       </IconButton>
       <Drawer
-        anchor="right"
+        anchor="bottom"
         open={open}
         onClose={() => setOpen(false)}
-        slotProps={{ paper: { sx: { width: "min(420px, 100vw)" } } }}
+        slotProps={{
+          paper: {
+            sx: {
+              borderRadius: "20px 20px 0 0",
+              maxWidth: 560,
+              mx: "auto",
+              maxHeight: "min(78dvh, calc(100dvh - 140px - env(safe-area-inset-top)))",
+              display: "flex",
+              flexDirection: "column",
+            },
+          },
+        }}
       >
+        <Box sx={{ width: 40, height: 4, borderRadius: 2, bgcolor: "divider", mx: "auto", mt: 1.25, flex: "none" }} />
         <Stack
           direction="row"
           sx={{
             alignItems: "center",
             justifyContent: "space-between",
-            px: 2,
-            pt: "calc(12px + env(safe-area-inset-top))",
+            px: 2.5,
+            pt: 1,
             pb: 1,
+            flex: "none",
           }}
         >
-          <Typography component="h2" sx={{ fontSize: 18, fontWeight: 700 }}>
+          <Typography variant="h6" component="h2">
             {t("notifications.title")}
           </Typography>
           <IconButton edge="end" onClick={() => setOpen(false)} aria-label={t("common.back")}>
             <CloseRoundedIcon />
           </IconButton>
         </Stack>
-        <Box sx={{ overflowY: "auto", px: 2, pb: "calc(16px + env(safe-area-inset-bottom))" }}>
+        <Box sx={{ overflowY: "auto", minHeight: 160, px: 2, pb: "calc(16px + env(safe-area-inset-bottom))" }}>
           {error && !data ? (
             <ErrorState error={error} onRetry={reload} />
           ) : !data ? (
