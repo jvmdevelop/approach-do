@@ -23,9 +23,14 @@ import { formatPhoneInput, isValidKzPhone, phoneDigits } from "../../../shared/l
 import { offerPassword } from "../../../shared/lib/passwords";
 import { useResource } from "../../../shared/lib/useResource";
 import { useSession, type Role } from "../../../entities/session/model/session";
-import { signIn } from "../model/signIn";
+import { signIn, type Credentials } from "../model/signIn";
 import { AuthHeader } from "./AuthHeader";
 import { PasswordField } from "./PasswordField";
+
+const DEMO_CLINIC = "demo";
+const DEMO_PATIENT = "+7 701 000 00 01";
+const DEMO_DOCTOR = "isaeva";
+const DEMO_PASSWORD = "demo1234";
 
 export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
   const { t } = useTranslation();
@@ -42,6 +47,7 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
   const [forgotOpen, setForgotOpen] = useState(false);
 
   const clinicList = clinics.data ?? [];
+  const demoClinic = clinicList.find((item) => item.id === DEMO_CLINIC);
   const clinic = clinicList.find((item) => item.id === clinicId) ?? clinicList[0];
   const identifierError =
     touched &&
@@ -58,20 +64,34 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
     setError(null);
   }
 
+  async function enter(credentials: Credentials, save: boolean) {
+    setPending(true);
+    try {
+      session.signIn(await signIn(credentials), save);
+      return true;
+    } catch (failure) {
+      setError(errorText(failure));
+      return false;
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function tryAs(next: Role) {
+    if (!demoClinic) return;
+    setError(null);
+    const identifier = next === "patient" ? DEMO_PATIENT : DEMO_DOCTOR;
+    void enter({ role: next, clinic: demoClinic, identifier, password: DEMO_PASSWORD }, false);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setTouched(true);
     setError(null);
     const valid = role === "patient" ? isValidKzPhone(identifier) : Boolean(identifier.trim());
     if (!clinic || !valid || !password) return;
-    setPending(true);
-    try {
-      session.signIn(await signIn({ role, clinic, identifier, password }), remember);
+    if (await enter({ role, clinic, identifier, password }, remember)) {
       offerPassword(role === "patient" ? `+${phoneDigits(identifier)}` : identifier.trim(), password);
-    } catch (failure) {
-      setError(errorText(failure));
-    } finally {
-      setPending(false);
     }
   }
 
@@ -85,6 +105,21 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
             <br />
             <b>{t("auth.demoHint")}</b>
           </Alert>
+        )}
+        {demoClinic && (
+          <Box sx={{ p: 2, borderRadius: 3, bgcolor: "action.hover" }}>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
+              {t("auth.tryTitle", { clinic: demoClinic.name })}
+            </Typography>
+            <Stack direction="row" spacing={1.25}>
+              <Button fullWidth variant="outlined" disabled={pending} onClick={() => tryAs("patient")}>
+                {t("auth.tryPatient")}
+              </Button>
+              <Button fullWidth variant="outlined" disabled={pending} onClick={() => tryAs("doctor")}>
+                {t("auth.tryDoctor")}
+              </Button>
+            </Stack>
+          </Box>
         )}
         <ToggleButtonGroup
           exclusive

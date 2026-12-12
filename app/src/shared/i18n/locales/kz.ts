@@ -21,6 +21,9 @@ export const kz: Messages = {
     required: "Өрісті толтырыңыз",
     demo: "Демо-режим: нақты API-сыз сынақ деректері.",
     demoHint: "Пациент: +7 701 111 22 33 · Дәрігер: akhmetova · құпиясөз кез келген",
+    tryTitle: "{{clinic}}: құпиясөзсіз кіру",
+    tryPatient: "Пациент ретінде",
+    tryDoctor: "Дәрігер ретінде",
   },
   common: {
     refresh: "Жаңарту",

@@ -21,6 +21,9 @@ export const en: Messages = {
     required: "Required",
     demo: "Demo mode: test data, no real API.",
     demoHint: "Patient: +7 701 111 22 33 · Doctor: akhmetova · any password",
+    tryTitle: "{{clinic}}: sign in without a password",
+    tryPatient: "As a patient",
+    tryDoctor: "As a doctor",
   },
   common: {
     refresh: "Refresh",

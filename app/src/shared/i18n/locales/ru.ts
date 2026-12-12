@@ -19,6 +19,9 @@ export const ru = {
     required: "Заполните поле",
     demo: "Демо-режим: тестовые данные без реального API.",
     demoHint: "Пациент: +7 701 111 22 33 · Врач: akhmetova · пароль любой",
+    tryTitle: "{{clinic}}: вход без пароля",
+    tryPatient: "Как пациент",
+    tryDoctor: "Как врач",
   },
   common: {
     refresh: "Обновить",
