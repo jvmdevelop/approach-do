@@ -1,6 +1,7 @@
 mod auth;
 mod calendar;
 mod catalog;
+mod chats;
 mod doctor;
 mod expo;
 mod iin;
@@ -39,6 +40,7 @@ pub fn router(state: AppState) -> Router {
         .merge(catalog::routes())
         .merge(patient::routes())
         .merge(labs::routes())
+        .merge(chats::routes())
         .merge(waitlist::routes())
         .merge(doctor::routes())
         .merge(manager::routes())

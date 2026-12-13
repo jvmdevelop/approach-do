@@ -308,3 +308,13 @@ export class ApiFailure extends Error {
     this.name = "ApiFailure";
   }
 }
+
+export type ChatMessage = { id: number; author: "patient" | "staff"; author_name: string; text: string; at: number };
+
+export type ChatThread = {
+  patient_id: number;
+  doctor_id: number;
+  fio?: string | null;
+  last: ChatMessage | null;
+  unread: number;
+};

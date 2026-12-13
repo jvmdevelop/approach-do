@@ -724,6 +724,12 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
   if (path === "/api/auth/me") return ok(sessionFor(user).user);
   if (path === "/api/dir/services") return ok(clinic.services);
   if (path === "/api/dir/staff") return ok(clinic.users.map((u) => ({ id: u.id, fullname: u.fullname })));
+  if (/^\/api\/(me|doctor|manager)\/chats(\/\d+)?$/.test(path)) {
+    if (method !== "POST") return ok([]);
+    const at = Math.floor(Date.now() / 1000);
+    const author = user.role === "patient" ? "patient" : "staff";
+    return ok({ id: at, author, author_name: user.name, text: String(input.text ?? ""), at });
+  }
 
   if (path.startsWith("/api/manager/")) {
     if (user.role !== "manager") return fail(403, "forbidden");

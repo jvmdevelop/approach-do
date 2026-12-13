@@ -19,7 +19,7 @@ use crate::{
     config::Clinic,
     mydoc::MyDocClient,
     requests::{DAY, DAYS_AHEAD, almaty_midnight, free_slots, hm, is_sunday, iso_day, today},
-    store::{NewUser, Role, Store},
+    store::{NewMessage, NewUser, Role, Side, Store},
 };
 
 pub const CLINIC_ID: &str = "demo";
@@ -263,7 +263,33 @@ pub fn seed_users(store: &Store, profile: &Profile) -> rusqlite::Result<()> {
         FIRST_PATIENT,
         "Нурланова Алия Ержановна",
         Some(1),
-    )
+    )?;
+    if !store.has_thread(profile.id, FIRST_PATIENT, STAFF[0].0)? {
+        let say = |author, author_id, author_name, text| {
+            store.add_message(NewMessage {
+                clinic: profile.id,
+                patient_id: FIRST_PATIENT,
+                doctor_id: STAFF[0].0,
+                author,
+                author_id,
+                author_name,
+                text,
+            })
+        };
+        say(
+            Side::Patient,
+            FIRST_PATIENT,
+            "Нурланова Алия Ержановна",
+            "Здравствуйте! Горло почти прошло. Полоскание ещё нужно?",
+        )?;
+        say(
+            Side::Staff,
+            STAFF[0].0,
+            STAFF[0].2,
+            "Здравствуйте, Алия. Да, ещё 2-3 дня. На повторном приёме посмотрю горло.",
+        )?;
+    }
+    Ok(())
 }
 
 async fn handle(

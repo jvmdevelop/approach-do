@@ -1,5 +1,7 @@
+mod chat;
 mod waitlist;
 
+pub use chat::{CLINIC_DESK, NewMessage, Side};
 pub use waitlist::{NewOpening, Opening};
 
 use std::{collections::HashSet, path::Path, sync::Mutex};
@@ -562,6 +564,7 @@ impl Store {
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.execute_batch(SCHEMA)?;
         connection.execute_batch(waitlist::SCHEMA)?;
+        connection.execute_batch(chat::SCHEMA)?;
         Ok(Self {
             db: Mutex::new(connection),
         })

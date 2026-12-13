@@ -26,6 +26,7 @@ pub struct AppState {
     pub cache: Arc<Cache>,
     pub throttle: Arc<Throttle>,
     pub registrations: Arc<RateLimit>,
+    pub messages: Arc<RateLimit>,
     pub source_id: Option<u64>,
 }
 
@@ -45,6 +46,7 @@ impl AppState {
             cache: Arc::new(Cache::default()),
             throttle: Arc::new(Throttle::default()),
             registrations: Arc::new(RateLimit::default()),
+            messages: Arc::new(RateLimit::default()),
             source_id,
         }
     }

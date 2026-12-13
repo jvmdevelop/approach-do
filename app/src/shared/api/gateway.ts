@@ -23,6 +23,8 @@ import type {
   RegisterResult,
   Role,
   Schedule,
+  ChatMessage,
+  ChatThread,
   Labs,
   Seeing,
   Service,
@@ -72,6 +74,19 @@ export const api = {
   visits: () => request<JournalRecord[]>("GET", "/api/me/visits"),
   seeings: () => request<Seeing[]>("GET", "/api/me/seeings"),
   labs: () => request<Labs>("GET", "/api/me/labs"),
+  chats: () => request<ChatThread[]>("GET", "/api/me/chats"),
+  chat: (doctorId: number, after: number) => request<ChatMessage[]>("GET", `/api/me/chats/${doctorId}${qs({ after })}`),
+  sendChat: (doctorId: number, text: string) => request<ChatMessage>("POST", `/api/me/chats/${doctorId}`, { text }),
+  doctorChats: () => request<ChatThread[]>("GET", "/api/doctor/chats"),
+  doctorChat: (patientId: number, after: number) =>
+    request<ChatMessage[]>("GET", `/api/doctor/chats/${patientId}${qs({ after })}`),
+  sendDoctorChat: (patientId: number, text: string) =>
+    request<ChatMessage>("POST", `/api/doctor/chats/${patientId}`, { text }),
+  deskChats: () => request<ChatThread[]>("GET", "/api/manager/chats"),
+  deskChat: (patientId: number, after: number) =>
+    request<ChatMessage[]>("GET", `/api/manager/chats/${patientId}${qs({ after })}`),
+  sendDeskChat: (patientId: number, text: string) =>
+    request<ChatMessage>("POST", `/api/manager/chats/${patientId}`, { text }),
   access: () => request<AccessEntry[]>("GET", "/api/me/access"),
   payments: () => request<Payment[]>("GET", "/api/me/payments"),
   checks: () => request<PaymentCheck[]>("GET", "/api/me/checks"),

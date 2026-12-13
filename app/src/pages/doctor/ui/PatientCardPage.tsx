@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Alert, Avatar, Box, Button, Card, IconButton, Stack, Typography } from "@mui/material";
 import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
 import NoteAddOutlinedIcon from "@mui/icons-material/NoteAddOutlined";
+import ChatBubbleOutlineRoundedIcon from "@mui/icons-material/ChatBubbleOutlineRounded";
 import { useTranslation } from "react-i18next";
 import { api } from "../../../shared/api/gateway";
 import { absoluteTime, formatIsoDate, formatTime, initials, maskIin, shortName } from "../../../shared/lib/format";
@@ -16,12 +17,22 @@ import type { Seeing } from "../../../shared/api/types";
 import { SeeingCard } from "../../../entities/seeing/ui/SeeingCard";
 import { PrescriptionsCard } from "../../../entities/seeing/ui/PrescriptionsCard";
 import { LabResults } from "../../../entities/lab/ui/LabResults";
+import { ChatScreen } from "../../../features/chat/ui/ChatScreen";
 
-export function PatientCardPage({ patientId, onBack }: { patientId: number; onBack: () => void }) {
+export function PatientCardPage({
+  patientId,
+  onBack,
+  onChatClosed,
+}: {
+  patientId: number;
+  onBack: () => void;
+  onChatClosed: () => void;
+}) {
   const { t, i18n } = useTranslation();
   const { session } = useActiveSession();
   const clinic = session.clinic.id;
   const [editing, setEditing] = useState<Seeing | "new" | null>(null);
+  const [chatting, setChatting] = useState(false);
   const patient = usePatient(clinic, patientId);
   const journal = useResource(`${clinic}:journal:patient:${patientId}`, () => api.patientVisits(patientId));
   const seeings = useResource(`${clinic}:seeings:patient:${patientId}`, () => api.patientSeeings(patientId));
@@ -40,6 +51,19 @@ export function PatientCardPage({ patientId, onBack }: { patientId: number; onBa
           onSaved={() => {
             setEditing(null);
             seeings.reload();
+          }}
+        />
+      )}
+      {chatting && patient.data && (
+        <ChatScreen
+          title={patient.data.fio}
+          subtitle={t("chat.patientCard", { id: patientId })}
+          mine="staff"
+          load={(after) => api.doctorChat(patientId, after)}
+          send={(text) => api.sendDoctorChat(patientId, text)}
+          onClose={() => {
+            setChatting(false);
+            onChatClosed();
           }}
         />
       )}
@@ -80,6 +104,15 @@ export function PatientCardPage({ patientId, onBack }: { patientId: number; onBa
             <Field label={t("doctor.iin")} value={maskIin(patient.data.iin)} />
           </Box>
           <IssuePassword patientId={patientId} patientName={patient.data.fio} />
+          <Button
+            fullWidth
+            variant="outlined"
+            startIcon={<ChatBubbleOutlineRoundedIcon />}
+            onClick={() => setChatting(true)}
+            sx={{ mt: 1 }}
+          >
+            {t("chat.write")}
+          </Button>
         </Card>
       )}
 
