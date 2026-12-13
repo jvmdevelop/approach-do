@@ -49,7 +49,13 @@ struct SlotsQuery {
 }
 
 async fn clinics(State(state): State<AppState>) -> Json<Value> {
-    Json(json!(state.clinics.list()))
+    let list: Vec<Value> = state
+        .clinics
+        .list()
+        .iter()
+        .map(|c| json!({ "id": c.id, "name": c.name, "code_login": super::auth::code_login(&state, &c.id) }))
+        .collect();
+    Json(json!(list))
 }
 
 async fn public_branches(State(state): State<AppState>, Path(clinic): Path<String>) -> AppResult<Json<Value>> {

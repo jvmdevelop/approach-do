@@ -7,6 +7,7 @@ use serde_json::Value;
 use crate::{
     auth::{self, Throttle},
     cache::Cache,
+    codes::{Codes, WhatsApp},
     config::{Clinic, Clinics},
     error::{AppError, AppResult},
     limit::RateLimit,
@@ -27,6 +28,8 @@ pub struct AppState {
     pub throttle: Arc<Throttle>,
     pub registrations: Arc<RateLimit>,
     pub messages: Arc<RateLimit>,
+    pub codes: Arc<Codes>,
+    pub whatsapp: Option<Arc<WhatsApp>>,
     pub source_id: Option<u64>,
 }
 
@@ -47,6 +50,8 @@ impl AppState {
             throttle: Arc::new(Throttle::default()),
             registrations: Arc::new(RateLimit::default()),
             messages: Arc::new(RateLimit::default()),
+            codes: Arc::new(Codes::default()),
+            whatsapp: None,
             source_id,
         }
     }

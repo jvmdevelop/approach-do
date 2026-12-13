@@ -66,6 +66,7 @@ pub struct Config {
     pub patients: Vec<AccountSeed>,
     pub doctor_links: Vec<Vec<(String, u64)>>,
     pub managers: Vec<AccountSeed>,
+    pub whatsapp: Option<(String, String, String)>,
 }
 
 impl Config {
@@ -101,6 +102,12 @@ impl Config {
             managers: var("GATEWAY_MANAGERS")
                 .map(|value| parse_accounts(&value))
                 .unwrap_or_default(),
+            whatsapp: var("GREEN_API_INSTANCE")
+                .zip(var("GREEN_API_TOKEN"))
+                .map(|(instance, token)| {
+                    let url = var("GREEN_API_URL").unwrap_or_else(|| "https://api.green-api.com".to_owned());
+                    (url, instance, token)
+                }),
             doctor_links: var("GATEWAY_DOCTOR_LINKS")
                 .map(|value| parse_links(&value))
                 .unwrap_or_default(),

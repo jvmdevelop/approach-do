@@ -58,7 +58,13 @@ async fn run(config: Config, args: &[String]) -> Result<(), String> {
             demo::seed_users(&store, profile).map_err(|e| e.to_string())?;
         }
     }
-    let state = AppState::new(clinics, store, config.source_id);
+    let mut state = AppState::new(clinics, store, config.source_id);
+    if let Some((url, instance, token)) = &config.whatsapp {
+        state.whatsapp = Some(std::sync::Arc::new(mydoc_gateway::codes::WhatsApp::new(
+            url, instance, token,
+        )));
+        tracing::info!("whatsapp codes go through green api");
+    }
     match args.first().map(String::as_str) {
         None | Some("serve") => {
             seed_accounts(&state, &config).await;

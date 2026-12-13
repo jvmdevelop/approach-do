@@ -50,6 +50,10 @@ export const api = {
   clinics: () => request<Clinic[]>("GET", "/api/clinics"),
   login: (clinic: ClinicId, role: Role, login: string, password: string) =>
     request<AuthResult>("POST", "/api/auth/login", { clinic, role, login, password }),
+  requestCode: (clinic: ClinicId, role: Role, login: string) =>
+    request<{ sent: boolean; demo_code?: string }>("POST", "/api/auth/code", { clinic, role, login }),
+  verifyCode: (clinic: ClinicId, role: Role, login: string, code: string) =>
+    request<AuthResult>("POST", "/api/auth/code/verify", { clinic, role, login, code }),
   register: (body: RegisterRequest) => request<RegisterResult>("POST", "/api/auth/register", body),
   logout: () => request<{ ok: boolean }>("POST", "/api/auth/logout"),
   me: () => request<SessionUser>("GET", "/api/auth/me"),

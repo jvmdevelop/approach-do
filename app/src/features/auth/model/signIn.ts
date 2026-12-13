@@ -7,3 +7,7 @@ export type Credentials = { role: Role; clinic: Clinic; identifier: string; pass
 export function signIn({ role, clinic, identifier, password }: Credentials): Promise<AuthResult> {
   return api.login(clinic.id, role, role === "patient" ? phoneDigits(identifier) : identifier.trim(), password);
 }
+
+export function loginOf(role: Role, identifier: string) {
+  return role === "patient" ? phoneDigits(identifier) : identifier.trim();
+}

@@ -23,7 +23,7 @@ import { formatPhoneInput, isValidKzPhone, phoneDigits } from "../../../shared/l
 import { offerPassword } from "../../../shared/lib/passwords";
 import { useResource } from "../../../shared/lib/useResource";
 import { useSession, type Role } from "../../../entities/session/model/session";
-import { signIn, type Credentials } from "../model/signIn";
+import { loginOf, signIn, type Credentials } from "../model/signIn";
 import { AuthHeader } from "./AuthHeader";
 import { PasswordField } from "./PasswordField";
 import { ConsentNote } from "../../privacy/ui/ConsentNote";
@@ -47,6 +47,10 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [forgotOpen, setForgotOpen] = useState(false);
+  const [method, setMethod] = useState<"password" | "code">("password");
+  const [codeSent, setCodeSent] = useState(false);
+  const [code, setCode] = useState("");
+  const [demoCode, setDemoCode] = useState<string | null>(null);
 
   const clinicList = clinics.data ?? [];
   const demoClinic = clinicList.find((item) => item.id === DEMO_CLINIC);
@@ -57,11 +61,19 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
       ? !isValidKzPhone(identifier) && t("auth.invalidPhone")
       : !identifier.trim() && t("auth.required"));
   const passwordError = touched && !password && t("auth.required");
+  const byCode = method === "code" && Boolean(clinic?.code_login);
+
+  function resetCode() {
+    setCodeSent(false);
+    setCode("");
+    setDemoCode(null);
+  }
 
   function changeRole(next: Role | null) {
     if (!next) return;
     setRole(next);
     setIdentifier("");
+    resetCode();
     setTouched(false);
     setError(null);
   }
@@ -86,11 +98,34 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
     void enter({ role: next, clinic: demoClinic, identifier, password: DEMO_PASSWORD }, false);
   }
 
+  async function submitCode() {
+    if (!clinic) return;
+    const login = loginOf(role, identifier);
+    setPending(true);
+    try {
+      if (!codeSent) {
+        const answer = await api.requestCode(clinic.id, role, login);
+        setCodeSent(true);
+        setDemoCode(answer.demo_code ?? null);
+      } else if (code.trim()) {
+        session.signIn(await api.verifyCode(clinic.id, role, login, code.trim()), remember);
+      }
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setPending(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setTouched(true);
     setError(null);
     const valid = role === "patient" ? isValidKzPhone(identifier) : Boolean(identifier.trim());
+    if (byCode) {
+      if (valid) await submitCode();
+      return;
+    }
     if (!clinic || !valid || !password) return;
     if (await enter({ role, clinic, identifier, password }, remember)) {
       offerPassword(role === "patient" ? `+${phoneDigits(identifier)}` : identifier.trim(), password);
@@ -159,7 +194,10 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
               labelId="clinic-label"
               label={t("auth.clinic")}
               value={clinic?.id ?? ""}
-              onChange={(event) => setClinicId(event.target.value)}
+              onChange={(event) => {
+                setClinicId(event.target.value);
+                resetCode();
+              }}
             >
               {clinicList.map((item) => (
                 <MenuItem key={item.id} value={item.id}>
@@ -180,7 +218,10 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
             placeholder={t("auth.phonePlaceholder")}
             autoComplete="username"
             value={identifier}
-            onChange={(event) => setIdentifier(formatPhoneInput(event.target.value))}
+            onChange={(event) => {
+              setIdentifier(formatPhoneInput(event.target.value));
+              resetCode();
+            }}
             error={Boolean(identifierError)}
             helperText={identifierError}
           />
@@ -193,12 +234,50 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
             autoComplete="username"
             autoCapitalize="none"
             value={identifier}
-            onChange={(event) => setIdentifier(event.target.value)}
+            onChange={(event) => {
+              setIdentifier(event.target.value);
+              resetCode();
+            }}
             error={Boolean(identifierError)}
             helperText={identifierError}
           />
         )}
-        <PasswordField value={password} onChange={setPassword} error={passwordError} />
+        {clinic?.code_login && (
+          <ToggleButtonGroup
+            exclusive
+            fullWidth
+            size="small"
+            value={method}
+            onChange={(_, value) => {
+              if (!value) return;
+              setMethod(value);
+              setError(null);
+              resetCode();
+            }}
+            sx={{ "& .MuiToggleButton-root": { textTransform: "none" } }}
+          >
+            <ToggleButton value="password">{t("auth.byPassword")}</ToggleButton>
+            <ToggleButton value="code">{t("auth.byCode")}</ToggleButton>
+          </ToggleButtonGroup>
+        )}
+        {!byCode ? (
+          <PasswordField value={password} onChange={setPassword} error={passwordError} />
+        ) : (
+          codeSent && (
+            <>
+              <Alert severity="info">{demoCode ? t("auth.demoCode", { code: demoCode }) : t("auth.codeSent")}</Alert>
+              <TextField
+                fullWidth
+                name="one-time-code"
+                label={t("auth.code")}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={code}
+                onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+              />
+            </>
+          )
+        )}
         <Box sx={{ mt: "8px !important", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <FormControlLabel
             sx={{ mr: 0 }}
@@ -225,7 +304,7 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
           disabled={!clinic}
           sx={{ mt: 1 }}
         >
-          {t("auth.submit")}
+          {byCode && !codeSent ? t("auth.getCode") : t("auth.submit")}
         </Button>
         <ConsentNote action="signIn" />
         {role === "patient" && (

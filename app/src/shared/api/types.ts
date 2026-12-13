@@ -1,6 +1,6 @@
 export type ClinicId = string;
 
-export type Clinic = { id: ClinicId; name: string };
+export type Clinic = { id: ClinicId; name: string; code_login?: boolean };
 
 export type Branch = {
   id: number;

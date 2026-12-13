@@ -2,6 +2,12 @@ import type { Messages } from "./ru";
 
 export const en: Messages = {
   auth: {
+    byPassword: "Password",
+    byCode: "WhatsApp code",
+    code: "6-digit code",
+    getCode: "Get code",
+    codeSent: "The code was sent to WhatsApp on the number in your card. It is valid for 5 minutes.",
+    demoCode: "Test clinic: your code is {{code}}. In a real clinic it comes to WhatsApp.",
     manager: "Manager",
     connecting: "Connecting to the server. The first launch may take up to a minute",
     forgot: "Forgot your password?",
@@ -72,6 +78,12 @@ export const en: Messages = {
     continue: "Go to my account",
   },
   errors: {
+    code_wait: "You can request a new code in a minute",
+    bad_code: "Wrong code",
+    code_expired: "The code has expired. Request a new one",
+    code_unavailable: "Sign-in by code is not set up for this clinic yet. Use your password",
+    no_phone: "This account has no WhatsApp number. Use your password",
+    delivery_failed: "Could not send the code to WhatsApp. Try again later",
     visit_closed: "This visit has already passed or been cancelled",
     slot_taken: "This time is already taken. Choose another one",
     doctor_elsewhere: "The doctor sees patients in another clinic at this time. Choose another time",

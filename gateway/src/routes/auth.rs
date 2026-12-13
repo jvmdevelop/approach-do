@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::{
     auth::{self, SESSION_TTL},
+    demo,
     error::{AppError, AppResult},
     state::{AppState, CurrentUser, SessionUser},
     store::{Role, User},
@@ -16,6 +17,8 @@ use crate::{
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/auth/login", post(login))
+        .route("/api/auth/code", post(request_code))
+        .route("/api/auth/code/verify", post(verify_code))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/me", get(me))
 }
@@ -81,6 +84,64 @@ async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> Ap
         state.throttle.fail(&key);
         return Err(AppError::InvalidCredentials);
     };
+    state.throttle.reset(&key);
+    Ok(Json(start_session(&state, &user)?))
+}
+
+pub(super) fn code_login(state: &AppState, clinic: &str) -> bool {
+    demo::is_demo(clinic) || state.whatsapp.is_some()
+}
+
+#[derive(Deserialize)]
+struct CodeRequest {
+    clinic: String,
+    role: Role,
+    login: String,
+}
+
+#[derive(Deserialize)]
+struct CodeAnswer {
+    clinic: String,
+    role: Role,
+    login: String,
+    code: String,
+}
+
+async fn request_code(State(state): State<AppState>, Json(body): Json<CodeRequest>) -> AppResult<Json<Value>> {
+    state.clinic(&body.clinic)?;
+    if !code_login(&state, &body.clinic) {
+        return Err(AppError::Conflict("code_unavailable"));
+    }
+    let login = normalize_login(body.role, &body.login)?;
+    let key = throttle_key(&body.clinic, body.role, &login);
+    let Some(user) = state.store.find_user(&body.clinic, body.role, &login)? else {
+        return Ok(Json(json!({ "sent": true })));
+    };
+    let code = state.codes.issue(&key, auth::unix_now())?;
+    if demo::is_demo(&body.clinic) {
+        return Ok(Json(json!({ "sent": true, "demo_code": code })));
+    }
+    let phone = auth::normalize_phone(&user.login).ok_or(AppError::Conflict("no_phone"))?;
+    let text = format!("MyDoc: код для входа {code}. Действует 5 минут. Никому его не сообщайте.");
+    let sent = match &state.whatsapp {
+        Some(whatsapp) => whatsapp.send(&phone, &text).await,
+        None => false,
+    };
+    if !sent {
+        return Err(AppError::Conflict("delivery_failed"));
+    }
+    Ok(Json(json!({ "sent": true })))
+}
+
+async fn verify_code(State(state): State<AppState>, Json(body): Json<CodeAnswer>) -> AppResult<Json<Value>> {
+    state.clinic(&body.clinic)?;
+    let login = normalize_login(body.role, &body.login)?;
+    let key = throttle_key(&body.clinic, body.role, &login);
+    state.codes.check(&key, &body.code, auth::unix_now())?;
+    let user = state
+        .store
+        .find_user(&body.clinic, body.role, &login)?
+        .ok_or(AppError::InvalidCredentials)?;
     state.throttle.reset(&key);
     Ok(Json(start_session(&state, &user)?))
 }

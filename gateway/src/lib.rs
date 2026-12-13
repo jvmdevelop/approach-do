@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod cache;
+pub mod codes;
 pub mod config;
 pub mod demo;
 pub mod error;
