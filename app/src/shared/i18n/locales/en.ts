@@ -34,6 +34,7 @@ export const en: Messages = {
     tryManager: "As a manager",
   },
   common: {
+    close: "Close",
     manager: "Manager",
     refresh: "Refresh",
     retry: "Retry",

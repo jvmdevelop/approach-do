@@ -32,6 +32,7 @@ export const ru = {
     tryManager: "Как руководитель",
   },
   common: {
+    close: "Закрыть",
     manager: "Руководитель",
     refresh: "Обновить",
     retry: "Повторить",

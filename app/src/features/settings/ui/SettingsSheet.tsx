@@ -1,6 +1,7 @@
 import {
   Box,
   Drawer,
+  IconButton,
   List,
   ListItemButton,
   ListItemText,
@@ -10,6 +11,7 @@ import {
   Typography,
 } from "@mui/material";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import DarkModeOutlinedIcon from "@mui/icons-material/DarkModeOutlined";
 import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
 import SettingsBrightnessOutlinedIcon from "@mui/icons-material/SettingsBrightnessOutlined";
@@ -27,13 +29,27 @@ import { LockSettings } from "../../app-lock/ui/LockSettings";
 import { PrivacySheet } from "../../privacy/ui/PrivacySheet";
 import ShieldOutlinedIcon from "@mui/icons-material/ShieldOutlined";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const theme = useThemePreference();
   const { session } = useSession();
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  useEffect(() => {
+    if (!open) return;
+    window.history.pushState({ settings: true }, "");
+    const onPop = () => closeRef.current();
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [open]);
+
+  function close() {
+    window.history.back();
+  }
   const language = getLanguagePreference();
   const systemLabel = languageOptions.find((item) => item.code === systemLanguage())?.label;
   const languages: { value: LanguagePreference; label: string; hint?: string }[] = [
@@ -45,13 +61,14 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
     <Drawer
       anchor="bottom"
       open={open}
-      onClose={onClose}
+      onClose={close}
       slotProps={{
         paper: {
           sx: {
             borderRadius: "20px 20px 0 0",
             maxWidth: 560,
             mx: "auto",
+            maxHeight: "calc(100dvh - 72px - env(safe-area-inset-top))",
             pb: "calc(16px + env(safe-area-inset-bottom))",
           },
         },
@@ -59,9 +76,14 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
     >
       <Box sx={{ width: 40, height: 4, borderRadius: 2, bgcolor: "divider", mx: "auto", mt: 1.25 }} />
       <Box sx={{ px: 2.5, pt: 1.5 }}>
-        <Typography variant="h6" component="h2">
-          {t("settings.title")}
-        </Typography>
+        <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
+          <Typography variant="h6" component="h2">
+            {t("settings.title")}
+          </Typography>
+          <IconButton edge="end" onClick={close} aria-label={t("common.close")}>
+            <CloseRoundedIcon />
+          </IconButton>
+        </Stack>
 
         <Typography variant="overline" color="text.secondary" component="h3" sx={{ display: "block", mt: 2 }}>
           {t("settings.theme")}

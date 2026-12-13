@@ -34,6 +34,7 @@ export const kz: Messages = {
     tryManager: "Басшы ретінде",
   },
   common: {
+    close: "Жабу",
     manager: "Басшы",
     refresh: "Жаңарту",
     retry: "Қайталау",
