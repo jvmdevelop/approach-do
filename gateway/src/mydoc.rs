@@ -171,6 +171,7 @@ impl MyDocClient {
         body: Option<Value>,
     ) -> Result<Envelope, ApiError> {
         self.wait_turn().await;
+        let read = method == Method::GET;
         let mut request = self
             .http
             .request(method, format!("{}{}", self.base_url, path.trim_start_matches('/')))
@@ -182,7 +183,7 @@ impl MyDocClient {
         let response = request.send().await.map_err(ApiError::Transport)?;
         let status = response.status();
         let text = response.text().await.map_err(ApiError::Transport)?;
-        let envelope: Envelope = serde_json::from_str(&text).map_err(ApiError::InvalidResponse)?;
+        let mut envelope: Envelope = serde_json::from_str(&text).map_err(ApiError::InvalidResponse)?;
         if !status.is_success() {
             return Err(ApiError::Http {
                 status,
@@ -193,6 +194,9 @@ impl MyDocClient {
             return Err(ApiError::Rejected {
                 message: envelope.error.unwrap_or_default(),
             });
+        }
+        if read && let Some(data) = envelope.data.as_mut() {
+            crate::tidy::names(data);
         }
         Ok(envelope)
     }
