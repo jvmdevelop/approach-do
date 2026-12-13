@@ -12,6 +12,8 @@ import { seeingDocument } from "../../../entities/seeing/lib/seeingDocument";
 import { shareDocument } from "../../../shared/lib/shareDocument";
 import type { Seeing } from "../../../shared/api/types";
 import { SeeingCard } from "../../../entities/seeing/ui/SeeingCard";
+import { PrescriptionsCard } from "../../../entities/seeing/ui/PrescriptionsCard";
+import { LabResults } from "../../../entities/lab/ui/LabResults";
 
 function PdfButton({ seeing, doctor }: { seeing: Seeing; doctor?: string }) {
   const { t, i18n } = useTranslation();
@@ -72,6 +74,7 @@ export function SeeingsPage() {
   const seeings = useResource(`${clinic}:seeings:patient:${session.personId}`, api.seeings);
   const staff = useStaffNames(clinic);
   const access = useResource(`${clinic}:access:patient:${session.personId}`, api.access);
+  const labs = useResource(`${clinic}:labs:patient:${session.personId}`, api.labs);
 
   return (
     <>
@@ -87,6 +90,7 @@ export function SeeingsPage() {
         <EmptyState text={t("seeings.none")} />
       ) : (
         <Stack spacing={1.5}>
+          <PrescriptionsCard seeings={seeings.data} author={(id) => staff.get(id)} />
           {[...seeings.data]
             .sort((a, b) => b.create_date - a.create_date)
             .map((seeing, index) => (
@@ -100,6 +104,7 @@ export function SeeingsPage() {
             ))}
         </Stack>
       )}
+      <LabResults labs={labs.data} error={labs.error} onRetry={labs.reload} />
       {access.data && access.data.length > 0 && (
         <>
           <SectionTitle>{t("seeings.accessTitle")}</SectionTitle>

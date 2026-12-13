@@ -133,6 +133,18 @@ export type Seeing = {
 
 export type ProtocolSection = { name: string; text: string };
 
+export type LabValue = { name: string; value: string; unit: string; range: string; flag: "low" | "high" | null };
+
+export type LabItem = {
+  id: string;
+  at: number;
+  name: string;
+  state: "planned" | "taken" | "ready";
+  values: LabValue[];
+};
+
+export type Labs = { results: boolean; items: LabItem[] };
+
 export type AccessEntry = { at: number; actor_id: number; actor_name: string; action: "card" | "protocol" };
 
 export type Payment = {

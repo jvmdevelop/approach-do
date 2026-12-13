@@ -5,6 +5,7 @@ mod doctor;
 mod expo;
 mod iin;
 mod input;
+mod labs;
 mod manager;
 mod notifications;
 mod patient;
@@ -37,6 +38,7 @@ pub fn router(state: AppState) -> Router {
         .merge(registration::routes())
         .merge(catalog::routes())
         .merge(patient::routes())
+        .merge(labs::routes())
         .merge(waitlist::routes())
         .merge(doctor::routes())
         .merge(manager::routes())

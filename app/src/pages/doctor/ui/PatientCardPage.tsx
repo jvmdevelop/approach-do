@@ -14,6 +14,8 @@ import { ProtocolEditor } from "../../../features/protocol/ui/ProtocolEditor";
 import { IssuePassword } from "../../../features/patient-access/ui/IssuePassword";
 import type { Seeing } from "../../../shared/api/types";
 import { SeeingCard } from "../../../entities/seeing/ui/SeeingCard";
+import { PrescriptionsCard } from "../../../entities/seeing/ui/PrescriptionsCard";
+import { LabResults } from "../../../entities/lab/ui/LabResults";
 
 export function PatientCardPage({ patientId, onBack }: { patientId: number; onBack: () => void }) {
   const { t, i18n } = useTranslation();
@@ -23,6 +25,7 @@ export function PatientCardPage({ patientId, onBack }: { patientId: number; onBa
   const patient = usePatient(clinic, patientId);
   const journal = useResource(`${clinic}:journal:patient:${patientId}`, () => api.patientVisits(patientId));
   const seeings = useResource(`${clinic}:seeings:patient:${patientId}`, () => api.patientSeeings(patientId));
+  const labs = useResource(`${clinic}:labs:patient:${patientId}`, () => api.patientLabs(patientId));
   const staff = useStaffNames(clinic);
   const services = useServiceNames(clinic, patient.data?.branch_id ?? session.branchId);
 
@@ -111,6 +114,7 @@ export function PatientCardPage({ patientId, onBack }: { patientId: number; onBa
         <EmptyState text={t("seeings.none")} />
       ) : (
         <Stack spacing={1.25}>
+          <PrescriptionsCard seeings={seeings.data} author={(id) => staff.get(id)} />
           {[...seeings.data]
             .sort((a, b) => b.create_date - a.create_date)
             .map((seeing) => (
@@ -129,6 +133,8 @@ export function PatientCardPage({ patientId, onBack }: { patientId: number; onBa
             ))}
         </Stack>
       )}
+
+      <LabResults labs={labs.data} error={labs.error} onRetry={labs.reload} />
 
       <SectionTitle>{t("doctor.history")}</SectionTitle>
       {journal.error && !journal.data ? (

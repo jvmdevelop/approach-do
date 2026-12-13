@@ -340,6 +340,19 @@ export const en: Messages = {
     stay: "Stay",
     discard: "Close",
   },
+  labs: {
+    title: "Lab tests",
+    planned: "scheduled",
+    taken: "taken, result at the clinic",
+    ready: "result ready",
+    flagged: "Out of range: {{count}}",
+    none: "No lab tests yet",
+    noResultsApi:
+      "Lab tests from your clinic visits are listed here. The clinic does not pass results through the MyDoc API yet, the front desk hands them out.",
+  },
+  prescriptions: {
+    title: "Latest prescriptions",
+  },
   seeings: {
     pdf: "Save PDF",
     pdfTitle: "Visit protocol",

@@ -167,7 +167,7 @@ pub(super) async fn authorize_patient(state: &AppState, current: &CurrentUser, p
     Ok(user.clinic.clone())
 }
 
-async fn patient_journal(state: &AppState, clinic: &str, patient_id: u64) -> AppResult<Value> {
+pub(super) async fn patient_journal(state: &AppState, clinic: &str, patient_id: u64) -> AppResult<Value> {
     let visits = query([("patient_id", patient_id.to_string()), ("limit", "100".into())]);
     state.cached_all(clinic, "journal", visits, MIN).await
 }

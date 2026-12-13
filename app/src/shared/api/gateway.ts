@@ -23,6 +23,7 @@ import type {
   RegisterResult,
   Role,
   Schedule,
+  Labs,
   Seeing,
   Service,
   SessionUser,
@@ -70,6 +71,7 @@ export const api = {
 
   visits: () => request<JournalRecord[]>("GET", "/api/me/visits"),
   seeings: () => request<Seeing[]>("GET", "/api/me/seeings"),
+  labs: () => request<Labs>("GET", "/api/me/labs"),
   access: () => request<AccessEntry[]>("GET", "/api/me/access"),
   payments: () => request<Payment[]>("GET", "/api/me/payments"),
   checks: () => request<PaymentCheck[]>("GET", "/api/me/checks"),
@@ -94,6 +96,7 @@ export const api = {
   patient: (id: number) => request<Patient>("GET", `/api/doctor/patients/${id}`),
   patientVisits: (id: number) => request<JournalRecord[]>("GET", `/api/doctor/patients/${id}/visits`),
   patientSeeings: (id: number) => request<Seeing[]>("GET", `/api/doctor/patients/${id}/seeings`),
+  patientLabs: (id: number) => request<Labs>("GET", `/api/doctor/patients/${id}/labs`),
   issuePassword: (patientId: number) => request<IssuedPassword>("POST", `/api/doctor/patients/${patientId}/password`),
   createProtocol: (patientId: number, sections: ProtocolSection[]) =>
     request<Seeing>("POST", `/api/doctor/patients/${patientId}/protocols`, { sections }),

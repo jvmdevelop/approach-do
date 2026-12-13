@@ -746,6 +746,7 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
     if (path === "/api/me/visits") return ok(clinic.journal.filter((r) => r.patient_id === me));
     if (path === "/api/me/access") return ok([]);
     if (path === "/api/me/seeings") return ok(clinic.seeings.filter((s) => s.patient_id === me));
+    if (path === "/api/me/labs") return ok({ results: false, items: [] });
     if (path === "/api/me/payments") return ok(clinic.payments.filter((p) => p.client_id === me));
     if (path === "/api/me/checks") return ok(clinic.checks.filter((c) => c.patient_id === me));
     if (path === "/api/me/appointments" && method === "POST") return booking(clinic, input, me);
@@ -870,12 +871,13 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
         ? ok({ login: normalizePhone(patient.phone ?? ""), password: "demo1234" })
         : fail(403, "forbidden");
     }
-    const patientMatch = path.match(/^\/api\/doctor\/patients\/(\d+)(\/visits|\/seeings)?$/);
+    const patientMatch = path.match(/^\/api\/doctor\/patients\/(\d+)(\/visits|\/seeings|\/labs)?$/);
     if (patientMatch) {
       const id = Number(patientMatch[1]);
       if (!relates(clinic, me, id)) return fail(403, "forbidden");
       if (patientMatch[2] === "/visits") return ok(clinic.journal.filter((r) => r.patient_id === id));
       if (patientMatch[2] === "/seeings") return ok(clinic.seeings.filter((s) => s.patient_id === id));
+      if (patientMatch[2] === "/labs") return ok({ results: false, items: [] });
       const patient = clinic.patients.find((p) => p.id === id);
       return patient ? ok(patient) : fail(404, "not_found");
     }

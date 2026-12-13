@@ -327,6 +327,29 @@ fn follow_up() -> String {
     format!("{}.{}.{}", &iso[8..10], &iso[5..7], &iso[0..4])
 }
 
+pub fn lab_results(clinic: &str, patient: u64) -> Vec<Value> {
+    if clinic != DARIA.id || patient != FIRST_PATIENT {
+        return Vec::new();
+    }
+    let taken = working_day(today() - 13 * DAY) + 8 * HOUR + 1800;
+    let value = |name: &str, value: &str, unit: &str, range: &str, flag: Value| json!({ "name": name, "value": value, "unit": unit, "range": range, "flag": flag });
+    vec![
+        json!({
+            "id": "demo-cbc", "at": taken, "name": "Общий анализ крови", "state": "ready",
+            "values": [
+                value("Гемоглобин", "128", "г/л", "120-140", Value::Null),
+                value("Лейкоциты", "10.8", "×10⁹/л", "4.0-9.0", json!("high")),
+                value("СОЭ", "18", "мм/ч", "2-15", json!("high")),
+                value("Тромбоциты", "245", "×10⁹/л", "180-320", Value::Null),
+            ],
+        }),
+        json!({
+            "id": "demo-glucose", "at": taken, "name": "Глюкоза крови натощак", "state": "ready",
+            "values": [value("Глюкоза", "5.1", "ммоль/л", "3.9-6.1", Value::Null)],
+        }),
+    ]
+}
+
 fn patient_of(entry: &Value) -> Option<u64> {
     serde_json::from_str::<Value>(entry["data"].as_str()?).ok()?["v1"].as_u64()
 }
