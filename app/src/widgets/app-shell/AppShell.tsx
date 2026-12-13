@@ -28,6 +28,8 @@ import { useBranches } from "../../entities/clinic/model/directory";
 import { IslandTabs } from "./IslandTabs";
 import { NotificationBell } from "../../features/notifications/ui/NotificationBell";
 import { SettingsSheet } from "../../features/settings/ui/SettingsSheet";
+import { PinSetupSheet } from "../../features/app-lock/ui/PinSetupSheet";
+import { useLockSettings } from "../../shared/lib/appLock";
 
 export type Tab<K extends string> = { key: K; label: string; icon: ReactNode };
 
@@ -40,7 +42,9 @@ type AppShellProps<K extends string> = {
 
 export function AppShell<K extends string>({ tabs, active, onChange, children }: AppShellProps<K>) {
   const { t } = useTranslation();
-  const { session, signOut, setBranch } = useActiveSession();
+  const { session, signOut, setBranch, offerPin, dismissPinOffer } = useActiveSession();
+  const lock = useLockSettings();
+  const [pinOffer, setPinOffer] = useState(() => offerPin && !lock);
   const branches = useBranches(session.clinic.id);
   const [profileAnchor, setProfileAnchor] = useState<HTMLElement | null>(null);
   const [branchAnchor, setBranchAnchor] = useState<HTMLElement | null>(null);
@@ -199,6 +203,14 @@ export function AppShell<K extends string>({ tabs, active, onChange, children }:
       </Menu>
 
       <SettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <PinSetupSheet
+        open={pinOffer}
+        onClose={() => {
+          setPinOffer(false);
+          dismissPinOffer();
+        }}
+        offer
+      />
 
       <Box
         component="main"

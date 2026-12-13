@@ -120,6 +120,7 @@ export const en: Messages = {
     open: "Settings",
   },
   lock: {
+    offerHint: "The app will ask for it at launch. You can turn it on or off in settings.",
     section: "Security",
     setting: "Passcode",
     settingHint: "Ask for the code at launch and after 2 minutes in the background",

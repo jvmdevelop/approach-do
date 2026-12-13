@@ -8,7 +8,7 @@ import { PinPad } from "./PinPad";
 
 type Step = "create" | "repeat" | "biometric";
 
-export function PinSetupSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function PinSetupSheet({ open, onClose, offer }: { open: boolean; onClose: () => void; offer?: boolean }) {
   const { t } = useTranslation();
   const kind = useBiometric();
   const [step, setStep] = useState<Step>("create");
@@ -113,6 +113,16 @@ export function PinSetupSheet({ open, onClose }: { open: boolean; onClose: () =>
           onChange={(next) => void change(next)}
           disabled={busy}
         />
+      )}
+      {offer && step !== "biometric" && (
+        <Stack sx={{ px: 2.5, mt: 1, gap: 0.5 }}>
+          <Typography variant="body2" color="text.secondary" sx={{ textAlign: "center" }}>
+            {t("lock.offerHint")}
+          </Typography>
+          <Button variant="text" disabled={busy} onClick={onClose}>
+            {t("lock.notNow")}
+          </Button>
+        </Stack>
       )}
     </Drawer>
   );

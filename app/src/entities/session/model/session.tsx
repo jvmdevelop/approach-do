@@ -14,6 +14,8 @@ type SessionContextValue = {
   session: Session | null;
   signIn: (result: AuthResult, remember: boolean) => void;
   signOut: () => void;
+  offerPin: boolean;
+  dismissPinOffer: () => void;
   setBranch: (branchId: number) => void;
 };
 
@@ -55,6 +57,8 @@ function persist(session: Session | null, remember = localStorage.getItem(STORAG
 
 export function SessionProvider({ children }: PropsWithChildren) {
   const [session, setSession] = useState<Session | null>(restore);
+  const [offerPin, setOfferPin] = useState(false);
+  const dismissPinOffer = useCallback(() => setOfferPin(false), []);
 
   const reset = useCallback(() => {
     clearCache();
@@ -62,6 +66,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
     persist(null);
     setReminders([]);
     void clearLock();
+    setOfferPin(false);
     setSession(null);
   }, []);
 
@@ -70,6 +75,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
     const next: Session = { ...result.user, token: result.token };
     setAuthToken(next.token);
     persist(next, remember);
+    setOfferPin(remember);
     setSession(next);
   }, []);
 
@@ -94,7 +100,10 @@ export function SessionProvider({ children }: PropsWithChildren) {
     return () => setUnauthorizedHandler(null);
   }, [reset]);
 
-  const value = useMemo(() => ({ session, signIn, signOut, setBranch }), [session, signIn, signOut, setBranch]);
+  const value = useMemo(
+    () => ({ session, signIn, signOut, offerPin, dismissPinOffer, setBranch }),
+    [session, signIn, signOut, offerPin, dismissPinOffer, setBranch],
+  );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 
