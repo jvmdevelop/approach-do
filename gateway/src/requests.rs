@@ -1,5 +1,6 @@
 use std::{
     collections::{BTreeSet, HashSet},
+    sync::Arc,
     time::Duration,
 };
 
@@ -96,20 +97,8 @@ pub async fn online_booking(state: &AppState, clinic: &str, branch_id: u64) -> A
     Ok(Some(data))
 }
 
-pub async fn journal(state: &AppState, clinic: &str) -> AppResult<Value> {
-    let since = format!("{} 00:00:00", iso_day(today() - 365 * DAY));
-    state
-        .cached_all(
-            clinic,
-            "journal",
-            query([
-                ("last_update_time", since),
-                ("rec_status", "1".into()),
-                ("limit", "100".into()),
-            ]),
-            MIN,
-        )
-        .await
+pub async fn journal(state: &AppState, clinic: &str) -> AppResult<Arc<Value>> {
+    state.journals.get(state, clinic).await
 }
 
 async fn services(state: &AppState, clinic: &str, branch_id: u64) -> AppResult<Vec<Value>> {
@@ -165,7 +154,7 @@ pub async fn catalog(state: &AppState, clinic: &str, branch_id: u64) -> AppResul
 
 pub async fn staff(state: &AppState, clinic: &str, branch_id: u64, service_ids: &str) -> AppResult<Value> {
     let ids = parse_ids(service_ids);
-    let masters = masters_for(&journal(state, clinic).await?, branch_id, &ids);
+    let masters = masters_for(&*journal(state, clinic).await?, branch_id, &ids);
     let list = || query([("limit", "100".into())]);
     let users = state.directory(clinic, "users", list()).await?;
     let links = state.directory(clinic, "userpositions", list()).await?;

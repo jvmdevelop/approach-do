@@ -4,6 +4,7 @@ pub mod codes;
 pub mod config;
 pub mod demo;
 pub mod error;
+pub mod journal;
 pub mod limit;
 pub mod mis;
 pub mod mydoc;

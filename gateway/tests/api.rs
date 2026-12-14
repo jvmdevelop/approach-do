@@ -1185,3 +1185,44 @@ async fn manager_sees_clinic_pulse_without_patient_names() {
     assert_eq!(stats["confirmed"], 1);
     assert_eq!(stats["days"], 30);
 }
+
+#[tokio::test]
+async fn people_go_ahead_of_background_requests_to_mydoc() {
+    let order = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = Arc::clone(&order);
+    let router = Router::new().route(
+        "/{name}",
+        get(move |axum::extract::Path(name): axum::extract::Path<String>| {
+            let seen = Arc::clone(&seen);
+            async move {
+                seen.lock().unwrap().push(name);
+                ok(json!([]))
+            }
+        }),
+    );
+    let url = spawn(router).await;
+    let client = Arc::new(MyDocClient::with_interval(&url, "t", Duration::from_millis(150)).unwrap());
+    client.get("first", &Default::default()).await.unwrap();
+    let mut tasks = Vec::new();
+    for name in ["warm-a", "warm-b"] {
+        let client = Arc::clone(&client);
+        tasks.push(tokio::spawn(mydoc_gateway::mydoc::in_background(async move {
+            client.get(name, &Default::default()).await.unwrap();
+        })));
+    }
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    for name in ["person-a", "person-b"] {
+        let client = Arc::clone(&client);
+        tasks.push(tokio::spawn(async move {
+            client.get(name, &Default::default()).await.unwrap();
+        }));
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    for task in tasks {
+        task.await.unwrap();
+    }
+    assert_eq!(
+        *order.lock().unwrap(),
+        ["first", "warm-a", "person-a", "person-b", "warm-b"]
+    );
+}

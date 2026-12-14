@@ -10,9 +10,10 @@ use crate::{
     codes::{Codes, WhatsApp},
     config::{Clinic, Clinics},
     error::{AppError, AppResult},
+    journal::Journals,
     limit::RateLimit,
     mis,
-    mydoc::{MyDocClient, Query},
+    mydoc::{self, MyDocClient, Query},
     store::{Role, Store, User},
 };
 
@@ -25,6 +26,7 @@ pub struct AppState {
     pub clinics: Arc<Clinics>,
     pub store: Arc<Store>,
     pub cache: Arc<Cache>,
+    pub journals: Arc<Journals>,
     pub throttle: Arc<Throttle>,
     pub registrations: Arc<RateLimit>,
     pub messages: Arc<RateLimit>,
@@ -48,6 +50,7 @@ impl AppState {
             clinics: Arc::new(clinics),
             store: Arc::new(store),
             cache: Arc::new(Cache::default()),
+            journals: Arc::new(Journals::default()),
             throttle: Arc::new(Throttle::default()),
             registrations: Arc::new(RateLimit::default()),
             messages: Arc::new(RateLimit::default()),
@@ -107,7 +110,7 @@ impl AppState {
                 tracing::warn!(%error, "protocols were not sent");
             }
             if tick % WARM_UP_EVERY == 0 {
-                self.warm_up().await;
+                mydoc::in_background(self.warm_up()).await;
             }
         }
     }
@@ -139,6 +142,7 @@ impl AppState {
             )
             .await?;
         }
+        self.journals.get(self, clinic).await?;
         Ok(())
     }
 
@@ -147,6 +151,9 @@ impl AppState {
     }
 
     pub fn invalidate(&self, clinic: &str, paths: &[&str]) {
+        if paths.contains(&"journal") {
+            self.journals.touch(clinic);
+        }
         for path in paths {
             self.cache.invalidate_prefix(&format!("{clinic}:{path}?"));
         }

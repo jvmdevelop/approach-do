@@ -1,16 +1,44 @@
-use std::{collections::BTreeMap, fmt, time::Duration};
+use std::{
+    collections::BTreeMap,
+    fmt,
+    future::Future,
+    sync::atomic::{AtomicUsize, Ordering},
+    time::Duration,
+};
 
 use reqwest::{Client, Method, StatusCode, header::HeaderValue};
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 use tokio::time::Instant;
 
 pub const DEFAULT_BASE_URL: &str = "https://api.my-doc.kz/api/";
-const MAX_PAGES: usize = 20;
+const MAX_PAGES: usize = 500;
 const MIN_INTERVAL: Duration = Duration::from_secs(2);
 
 pub type Query = BTreeMap<String, String>;
+
+tokio::task_local! {
+    static BACKGROUND: ();
+}
+
+pub async fn in_background<F: Future>(work: F) -> F::Output {
+    BACKGROUND.scope((), work).await
+}
+
+fn is_background() -> bool {
+    BACKGROUND.try_with(|_| ()).is_ok()
+}
+
+struct Waiting<'a>(&'a MyDocClient);
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        if self.0.waiting.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.0.queue_empty.notify_waiters();
+        }
+    }
+}
 
 #[derive(Debug)]
 pub enum ApiError {
@@ -74,6 +102,9 @@ pub struct MyDocClient {
     token: HeaderValue,
     last_request: Mutex<Option<Instant>>,
     min_interval: Duration,
+    waiting: AtomicUsize,
+    queue_empty: Notify,
+    background: Mutex<()>,
 }
 
 impl MyDocClient {
@@ -95,6 +126,9 @@ impl MyDocClient {
             token: HeaderValue::from_str(token.trim()).map_err(|_| ApiError::InvalidToken)?,
             last_request: Mutex::new(None),
             min_interval,
+            waiting: AtomicUsize::new(0),
+            queue_empty: Notify::new(),
+            background: Mutex::new(()),
         })
     }
 
@@ -145,6 +179,25 @@ impl MyDocClient {
     }
 
     async fn wait_turn(&self) {
+        if !is_background() {
+            self.waiting.fetch_add(1, Ordering::SeqCst);
+            let _waiting = Waiting(self);
+            return self.take_turn().await;
+        }
+        let _background = self.background.lock().await;
+        loop {
+            let empty = self.queue_empty.notified();
+            tokio::pin!(empty);
+            empty.as_mut().enable();
+            if self.waiting.load(Ordering::SeqCst) == 0 {
+                break;
+            }
+            empty.await;
+        }
+        self.take_turn().await;
+    }
+
+    async fn take_turn(&self) {
         let mut last = self.last_request.lock().await;
         if let Some(previous) = *last {
             let remaining = self.min_interval.saturating_sub(previous.elapsed());

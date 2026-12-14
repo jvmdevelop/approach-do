@@ -75,12 +75,12 @@ impl Cache {
         if slot.start_refresh() {
             let cache = Arc::clone(self);
             let loading = load();
-            tokio::spawn(async move {
+            tokio::spawn(crate::mydoc::in_background(async move {
                 match loading.await {
                     Ok(value) => cache.replace(&key, &slot, Slot::new(ttl, stale, OnceCell::from(value))),
                     Err(_) => slot.refreshing.store(false, Ordering::SeqCst),
                 }
-            });
+            }));
         }
         Ok(value)
     }
