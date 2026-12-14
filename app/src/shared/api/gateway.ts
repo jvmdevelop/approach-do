@@ -34,6 +34,9 @@ import type {
   AppStats,
   ClinicAuditEntry,
   Pulse,
+  AiStatus,
+  AiProtocol,
+  AiText,
 } from "./types";
 
 function qs(params: Record<string, string | number | undefined>) {
@@ -123,4 +126,10 @@ export const api = {
     request<Seeing>("POST", `/api/doctor/patients/${patientId}/protocols`, { sections }),
   updateProtocol: (id: number, sections: ProtocolSection[]) =>
     request<Seeing>("POST", `/api/doctor/protocols/${id}`, { sections }),
+
+  aiStatus: () => request<AiStatus>("GET", "/api/ai/status"),
+  aiProtocol: (text: string, fields: string[]) => request<AiProtocol>("POST", "/api/ai/protocol", { text, fields }),
+  aiBrief: (patientId: number) => request<AiText>("GET", `/api/ai/patients/${patientId}/brief`),
+  aiPulse: (day: string, branchId?: number) =>
+    request<AiText>("GET", `/api/ai/pulse${qs({ day, branch_id: branchId })}`),
 };

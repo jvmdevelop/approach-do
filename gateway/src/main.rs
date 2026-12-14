@@ -79,6 +79,10 @@ async fn run(config: Config, args: &[String]) -> Result<(), String> {
         )));
         tracing::info!("whatsapp codes go through green api");
     }
+    if let Some(ai) = mydoc_gateway::ai::Ai::from_env() {
+        tracing::info!(model = ai.model, "ai assistant is on");
+        state.ai = Some(std::sync::Arc::new(ai));
+    }
     match args.first().map(String::as_str) {
         None | Some("serve") => {
             seed_accounts(&state, &config).await;

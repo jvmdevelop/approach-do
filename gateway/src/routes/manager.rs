@@ -31,9 +31,9 @@ pub(super) fn routes() -> Router<AppState> {
 }
 
 #[derive(Deserialize)]
-struct PulseQuery {
-    day: String,
-    branch_id: Option<u64>,
+pub(super) struct PulseQuery {
+    pub(super) day: String,
+    pub(super) branch_id: Option<u64>,
 }
 
 #[derive(Serialize, Default, Clone, Copy)]
@@ -143,6 +143,10 @@ async fn pulse(
     QueryParams(q): QueryParams<PulseQuery>,
 ) -> AppResult<Json<Value>> {
     let user = manager(&current)?;
+    Ok(Json(pulse_data(&state, user, &q).await?))
+}
+
+pub(super) async fn pulse_data(state: &AppState, user: &User, q: &PulseQuery) -> AppResult<Value> {
     if !is_date(&q.day) {
         return Err(AppError::BadRequest("invalid_day"));
     }
@@ -167,7 +171,7 @@ async fn pulse(
         .cloned()
         .collect();
 
-    let names = staff_names(&state, clinic).await?;
+    let names = staff_names(state, clinic).await?;
     let worktime = state
         .cached_all(
             clinic,
@@ -214,7 +218,7 @@ async fn pulse(
         let mut shift = shifts.remove(&id).unwrap_or_default();
         shift.sort_unstable();
         let shift_seconds: i64 = shift.iter().map(|(from, to)| to - from).sum();
-        let elsewhere = requests::elsewhere(&state, clinic, id, day).await;
+        let elsewhere = requests::elsewhere(state, clinic, id, day).await;
         let mut busy: Vec<(i64, i64)> = mine.iter().filter(|r| active(r)).filter_map(|r| span(r)).collect();
         busy.extend(elsewhere.iter().map(|b| (b.from - TRAVEL, b.to + TRAVEL)));
         let free = earliest.map_or_else(Vec::new, |earliest| free_slots(&shift, &busy, SLOT, earliest));
@@ -250,7 +254,7 @@ async fn pulse(
         }));
     }
 
-    let all = requests::journal(&state, clinic).await?;
+    let all = requests::journal(state, clinic).await?;
     let week: Vec<Value> = (-WEEK_BACK..=WEEK_AHEAD)
         .map(|offset| {
             let date = day + offset * DAY;
@@ -307,10 +311,10 @@ async fn pulse(
     events.sort_by_key(|e| std::cmp::Reverse(e["at"].as_i64()));
     events.truncate(EVENTS);
 
-    Ok(Json(json!({
+    Ok(json!({
         "day": q.day, "totals": totals, "shift": shift_total, "free_slots": free_total,
         "doctors": doctors, "week": week, "events": events,
-    })))
+    }))
 }
 
 async fn app_stats(State(state): State<AppState>, current: CurrentUser) -> AppResult<Json<Value>> {

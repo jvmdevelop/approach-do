@@ -129,7 +129,14 @@ async fn patient_send(
     let user = current.require(Role::Patient)?;
     patient_may_write(&state, user, doctor).await?;
     let text = checked(&state, user, &body)?;
-    send(&state, user, user.person_id, doctor, &text)
+    let sent = send(&state, user, user.person_id, doctor, &text)?;
+    if doctor == CLINIC_DESK
+        && state.ai.is_some()
+        && let Some(id) = sent["id"].as_i64()
+    {
+        tokio::spawn(super::ai::desk_reply(state.clone(), user.clone(), id));
+    }
+    Ok(sent)
 }
 
 async fn with_names(state: &AppState, clinic: &str, mut threads: Vec<Value>) -> AppResult<Json<Value>> {

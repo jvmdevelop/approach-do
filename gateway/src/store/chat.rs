@@ -106,6 +106,23 @@ impl Store {
         Ok(())
     }
 
+    pub fn recent(&self, clinic: &str, patient_id: u64, doctor_id: u64, limit: u32) -> rusqlite::Result<Vec<Value>> {
+        let db = self.db.lock().expect("db lock");
+        let mut messages = db
+            .prepare(
+                "SELECT id, author, author_id, text, at FROM messages WHERE clinic = ?1 AND patient_id = ?2 AND doctor_id = ?3 ORDER BY id DESC LIMIT ?4",
+            )?
+            .query_map(params![clinic, patient_id as i64, doctor_id as i64, limit], |row| {
+                Ok(json!({
+                    "id": row.get::<_, i64>(0)?, "author": row.get::<_, String>(1)?, "author_id": row.get::<_, i64>(2)?,
+                    "text": row.get::<_, String>(3)?, "at": row.get::<_, i64>(4)?,
+                }))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        messages.reverse();
+        Ok(messages)
+    }
+
     pub fn has_thread(&self, clinic: &str, patient_id: u64, doctor_id: u64) -> rusqlite::Result<bool> {
         let db = self.db.lock().expect("db lock");
         db.query_row(

@@ -6,13 +6,15 @@ import EventBusyRoundedIcon from "@mui/icons-material/EventBusyRounded";
 import { useTranslation } from "react-i18next";
 import { api } from "../../../shared/api/gateway";
 import type { Pulse, PulseEvent, Tally } from "../../../shared/api/types";
-import { almatyToday, formatIsoDate, formatMoney, formatTime } from "../../../shared/lib/format";
+import { almatyToday, formatIsoDate, formatMoney, formatTime, isoDay } from "../../../shared/lib/format";
 import { dayOfMonth, durationLabel, weekdayShort } from "../../../shared/lib/calendar";
 import { useResource } from "../../../shared/lib/useResource";
 import { ErrorState, LoadingList } from "../../../shared/ui/states";
 import { useActiveSession } from "../../../entities/session/model/session";
 import { DateNavigator } from "../../../widgets/date-navigator/DateNavigator";
 import { BranchFilter } from "./BranchFilter";
+import { AiSummary } from "../../../features/ai/ui/AiSummary";
+import { useAiEnabled } from "../../../features/ai/ui/useAiEnabled";
 import { dayFromIso, loadPercent, usePulse, type Filters } from "./usePulse";
 
 const EVENTS_SHOWN = 6;
@@ -26,6 +28,8 @@ export function PulsePage({
 }: Filters & { onOpenDoctors: () => void }) {
   const { t } = useTranslation();
   const pulse = usePulse(day, branchId);
+  const ai = useAiEnabled();
+  const iso = isoDay(day);
 
   return (
     <>
@@ -38,6 +42,15 @@ export function PulsePage({
           <LoadingList rows={4} height={88} />
         ) : (
           <Stack spacing={1.5}>
+            {ai && (
+              <AiSummary
+                key={`${iso}:${branchId ?? "all"}`}
+                title={t("ai.pulseTitle")}
+                action={t("ai.pulseAction")}
+                note={t("ai.pulseNote")}
+                load={() => api.aiPulse(iso, branchId)}
+              />
+            )}
             <Counts totals={pulse.data.totals} />
             <Revenue totals={pulse.data.totals} />
             <Load pulse={pulse.data} onOpen={onOpenDoctors} />

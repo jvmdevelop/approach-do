@@ -79,6 +79,9 @@ export const en: Messages = {
     continue: "Go to my account",
   },
   errors: {
+    ai_off: "AI is not enabled for this clinic",
+    ai_busy: "AI is busy. Try again in a minute",
+    ai_failed: "AI did not answer. Try again",
     code_wait: "You can request a new code in a minute",
     bad_code: "Wrong code",
     code_expired: "The code has expired. Request a new one",
@@ -157,7 +160,24 @@ export const en: Messages = {
     consentBook: "By booking you agree to the",
     consentLink: "privacy policy",
   },
+  ai: {
+    again: "Refresh",
+    empty: "No history to summarize yet",
+    briefTitle: "Pre-visit summary",
+    briefAction: "Summarize",
+    briefNote: "Summarized by AI from clinic system protocols and visits. Check the source before deciding.",
+    pulseTitle: "Day summary",
+    pulseAction: "Analyze",
+    pulseNote: "Summarized by AI from the numbers on this page, patient names are not sent to AI.",
+  },
   dictation: {
+    aiHint:
+      "Tap the keyboard microphone and speak freely, no order or keywords needed. AI fixes terms and splits the text into fields. Phone numbers and IINs are removed before sending.",
+    aiPlaceholder:
+      "Headaches in the morning for a week, blood pressure up to 160 over 100, no treatment before. Probably hypertension. Blood pressure diary, follow-up in two weeks",
+    aiApply: "Split with AI",
+    fallback: "AI is unavailable, split by keywords.",
+    icd: "Matching ICD-10 codes, tap to add to the diagnosis",
     open: "Dictate the visit",
     title: "Dictation",
     hint: 'Tap the microphone on your phone keyboard and speak in order: "complains of ..., history ..., on exam ..., diagnosis ..., recommend ..., follow-up in two weeks". The text is split into fields on the phone and is not sent anywhere.',

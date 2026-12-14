@@ -318,3 +318,12 @@ export type ChatThread = {
   last: ChatMessage | null;
   unread: number;
 };
+
+export type AiStatus = {
+  enabled: boolean;
+  usage?: { model: string; requests: number; prompt_tokens: number; completion_tokens: number };
+};
+
+export type AiProtocol = { fields: Record<string, string>; icd: { code: string; name: string }[] };
+
+export type AiText = { text: string | null; empty?: boolean; at?: number };

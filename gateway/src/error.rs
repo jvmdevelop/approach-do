@@ -17,6 +17,7 @@ pub enum AppError {
     UnknownClinic,
     BadRequest(&'static str),
     Conflict(&'static str),
+    Unavailable(&'static str),
     Upstream(ApiError),
     Internal(String),
 }
@@ -44,6 +45,7 @@ impl IntoResponse for AppError {
             Self::UnknownClinic => (StatusCode::NOT_FOUND, "unknown_clinic", None),
             Self::BadRequest(code) => (StatusCode::BAD_REQUEST, *code, None),
             Self::Conflict(code) => (StatusCode::CONFLICT, *code, None),
+            Self::Unavailable(code) => (StatusCode::SERVICE_UNAVAILABLE, *code, None),
             Self::Upstream(error) => match error {
                 ApiError::Rejected { .. } => (
                     StatusCode::UNPROCESSABLE_ENTITY,

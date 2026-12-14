@@ -18,6 +18,8 @@ import { SeeingCard } from "../../../entities/seeing/ui/SeeingCard";
 import { PrescriptionsCard } from "../../../entities/seeing/ui/PrescriptionsCard";
 import { LabResults } from "../../../entities/lab/ui/LabResults";
 import { ChatScreen } from "../../../features/chat/ui/ChatScreen";
+import { AiSummary } from "../../../features/ai/ui/AiSummary";
+import { useAiEnabled } from "../../../features/ai/ui/useAiEnabled";
 
 export function PatientCardPage({
   patientId,
@@ -33,6 +35,7 @@ export function PatientCardPage({
   const clinic = session.clinic.id;
   const [editing, setEditing] = useState<Seeing | "new" | null>(null);
   const [chatting, setChatting] = useState(false);
+  const ai = useAiEnabled();
   const patient = usePatient(clinic, patientId);
   const journal = useResource(`${clinic}:journal:patient:${patientId}`, () => api.patientVisits(patientId));
   const seeings = useResource(`${clinic}:seeings:patient:${patientId}`, () => api.patientSeeings(patientId));
@@ -114,6 +117,17 @@ export function PatientCardPage({
             {t("chat.write")}
           </Button>
         </Card>
+      )}
+
+      {ai && patient.data && (
+        <Box sx={{ mt: 1.5 }}>
+          <AiSummary
+            title={t("ai.briefTitle")}
+            action={t("ai.briefAction")}
+            note={t("ai.briefNote")}
+            load={() => api.aiBrief(patientId)}
+          />
+        </Box>
       )}
 
       <SectionTitle

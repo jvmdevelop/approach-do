@@ -10,6 +10,7 @@ use axum::{
     routing::{delete, get, post},
 };
 use mydoc_gateway::{
+    ai::Ai,
     app, auth,
     config::{Clinic, Clinics},
     mydoc::MyDocClient,
@@ -130,6 +131,10 @@ impl Harness {
     }
 
     async fn with_showcase(showcase: Vec<(String, Role, String)>) -> Self {
+        Self::with(showcase, None).await
+    }
+
+    async fn with(showcase: Vec<(String, Role, String)>, ai: Option<Ai>) -> Self {
         let fake = Arc::new(Fake::default());
         let mydoc = Router::new()
             .route("/journal", get(fake_journal))
@@ -192,6 +197,7 @@ impl Harness {
             .unwrap();
         let mut state = AppState::new(Clinics::from_clients(vec![(clinic, client)]), store, None);
         state.showcase = Arc::new(showcase);
+        state.ai = ai.map(Arc::new);
         let base = spawn(app(state, &[])).await;
         Self {
             base,
@@ -1241,5 +1247,95 @@ async fn staff_directory_shows_position_but_not_review_counts() {
     assert_eq!(
         staff,
         json!([{ "id": DOCTOR, "fullname": "Ахметова Д. Б.", "position": "Врач-терапевт", "photo": null }])
+    );
+}
+
+async fn fake_ai() -> (String, Arc<Mutex<Vec<Value>>>) {
+    let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
+    let router = Router::new()
+        .route(
+            "/chat/completions",
+            post(
+                |State(seen): State<Arc<Mutex<Vec<Value>>>>, Json(body): Json<Value>| async move {
+                    let system = body["messages"][0]["content"].as_str().unwrap_or_default().to_owned();
+                    seen.lock().unwrap().push(body);
+                    let content = if system.contains("медицинский секретарь") {
+                        json!({
+                            "fields": { "жалобы": "Кашель 3 дня.", "Диагноз": "ОРВИ.", "Чужое": "x" },
+                            "icd": [{ "code": "J06.9", "name": "ОРВИ" }, { "code": "DROP TABLE", "name": "x" }]
+                        })
+                        .to_string()
+                    } else {
+                        "Консультация терапевта стоит 9000 тг, записаться можно во вкладке «Записаться».".to_owned()
+                    };
+                    Json(json!({
+                        "choices": [{ "message": { "role": "assistant", "content": content } }],
+                        "usage": { "prompt_tokens": 100, "completion_tokens": 20 }
+                    }))
+                },
+            ),
+        )
+        .with_state(Arc::clone(&seen));
+    (spawn(router).await, seen)
+}
+
+#[tokio::test]
+async fn ai_fills_protocol_only_for_doctors_and_only_known_fields() {
+    let off = Harness::new().await;
+    let doctor = off.token("doctor", "akhmetova", "doctor-pass").await;
+    let ask = |h: &Harness, token: &str| {
+        h.http
+            .post(format!("{}/api/ai/protocol", h.base))
+            .bearer_auth(token)
+            .json(&json!({ "text": "жалобы кашель три дня диагноз орви", "fields": ["Жалобы", "Диагноз"] }))
+            .send()
+    };
+    let response = ask(&off, &doctor).await.unwrap();
+    assert_eq!(response.status().as_u16(), 503);
+
+    let (url, seen) = fake_ai().await;
+    let h = Harness::with(Vec::new(), Some(Ai::new(&url, "key", "test-model"))).await;
+    let doctor = h.token("doctor", "akhmetova", "doctor-pass").await;
+    let patient = h.token("patient", "77011112233", "patient-pass").await;
+    assert_eq!(ask(&h, &patient).await.unwrap().status().as_u16(), 403);
+    let body: Value = ask(&h, &doctor).await.unwrap().json().await.unwrap();
+    assert_eq!(body["fields"], json!({ "Жалобы": "Кашель 3 дня.", "Диагноз": "ОРВИ." }));
+    assert_eq!(body["icd"], json!([{ "code": "J06.9", "name": "ОРВИ" }]));
+    assert_eq!(seen.lock().unwrap()[0]["model"], json!("test-model"));
+}
+
+#[tokio::test]
+async fn desk_assistant_answers_from_clinic_data_without_personal_data() {
+    let (url, seen) = fake_ai().await;
+    let h = Harness::with(Vec::new(), Some(Ai::new(&url, "key", "test-model"))).await;
+    let patient = h.token("patient", "77011112233", "patient-pass").await;
+    let sent = h
+        .http
+        .post(format!("{}/api/me/chats/0", h.base))
+        .bearer_auth(&patient)
+        .json(&json!({ "text": "Сколько стоит консультация? Мой номер +7 701 111 22 33" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(sent.status().as_u16(), 200);
+    let mut answer = Value::Null;
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let (_, thread) = h.get(&patient, "/api/me/chats/0").await;
+        if let Some(reply) = thread.as_array().unwrap().iter().find(|m| m["author"] == "staff") {
+            answer = reply.clone();
+            break;
+        }
+    }
+    assert_eq!(answer["author_name"], json!("Ассистент клиники"));
+    let prompt = seen.lock().unwrap()[0]["messages"][1]["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(prompt.contains("Консультация: 9000 тг"), "{prompt}");
+    assert!(prompt.contains("Ахметова Д. Б. - Врач-терапевт"), "{prompt}");
+    assert!(
+        !prompt.contains("7011112233") && !prompt.contains("701 111"),
+        "{prompt}"
     );
 }
