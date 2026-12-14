@@ -236,11 +236,13 @@ fn visit_line(record: &Value, doctors: &HashMap<u64, &str>, services: &HashMap<u
     Some(format!("{day} {time}, {doctor}: {}{state}", what.join(", ")))
 }
 
-const BRIEF_PROMPT: &str = "Ты помощник врача. По истории пациента из медицинской системы собери короткую сводку перед приёмом. \
-Пиши по-русски, только факты из истории, с датами, без советов по лечению. Формат строго такой, каждый пункт с новой строки через \"- \": \
-Главное\n- ...\nДиагнозы\n- ...\nНазначено ранее\n- ...\nОбратить внимание\n- ...\n\
-В разделе «Обратить внимание» отметь повторы жалоб, пропущенные визиты, назначенный, но не пройденный повторный приём. \
-Если данных для раздела нет, напиши «- нет данных». Не больше 12 пунктов всего.";
+const BRIEF_PROMPT: &str = "Ты помощник врача. По истории пациента собери сводку перед приёмом, которую врач прочтёт за 20 секунд. \
+Только факты, прямо записанные в истории, с датами. Не делай выводов о диагнозах, не давай советов, не оценивай назначения. \
+Незаполненные места шаблона вида «состоит/не состоит» пропускай. \
+Ответ строго в формате, ровно три раздела, в каждом 1-3 пункта не длиннее 15 слов: \
+Главное\n- ...\nНазначено\n- ...\nОбратить внимание\n- ...\n\
+«Главное»: последние заключения врачей с датами. «Назначено»: обследования и лечение одной строкой, без доз. \
+«Обратить внимание»: отменённые или пропущенные визиты, непройденный повторный приём. Если данных нет, напиши «- нет данных».";
 
 async fn brief(State(state): State<AppState>, current: CurrentUser, Path(id): Path<u64>) -> AppResult<Json<Value>> {
     let clinic = authorize_patient(&state, &current, id).await?;
@@ -280,7 +282,7 @@ async fn brief(State(state): State<AppState>, current: CurrentUser, Path(id): Pa
                 .filter_map(|d| {
                     let text = protocol_text(d["data"].as_str().unwrap_or_default());
                     (!text.is_empty())
-                        .then(|| format!("{}: {}", d["group_name"].as_str().unwrap_or_default(), clip(&text, 600)))
+                        .then(|| format!("{}: {}", d["group_name"].as_str().unwrap_or_default(), clip(&text, 400)))
                 })
                 .collect();
             (at, format!("Протокол {} ({doctor}): {}", iso_day(at), body.join(" | ")))
@@ -298,7 +300,7 @@ async fn brief(State(state): State<AppState>, current: CurrentUser, Path(id): Pa
         return Ok(Json(json!({ "text": null, "empty": true })));
     }
     let mut input = format!("Сегодня {}.\n\nПротоколы, новые сверху:\n", iso_day(unix_now()));
-    let mut budget = 14_000usize;
+    let mut budget = 7_000usize;
     for (_, line) in &history {
         if line.len() > budget {
             break;
@@ -315,7 +317,7 @@ async fn brief(State(state): State<AppState>, current: CurrentUser, Path(id): Pa
         return Ok(Json(cached));
     }
     let ai = assistant(&state, user)?;
-    let text = ai.complete(BRIEF_PROMPT, &input, 900).await.map_err(failed)?;
+    let text = ai.complete(BRIEF_PROMPT, &input, 600).await.map_err(failed)?;
     let result =
         json!({ "text": plain(&text), "sources": history.len(), "visits": visit_lines.len(), "at": unix_now() });
     remember(key, &result);
@@ -326,7 +328,7 @@ async fn brief(State(state): State<AppState>, current: CurrentUser, Path(id): Pa
 fn plain(text: &str) -> String {
     text.lines()
         .map(|line| {
-            let line = line.trim().replace("**", "").replace("__", "");
+            let line = line.trim().replace("**", "").replace("__", "").replace(['—', '–'], "-");
             let line = line.trim_start_matches('#').trim();
             match line.strip_prefix("* ").or_else(|| line.strip_prefix("• ")) {
                 Some(rest) => format!("- {rest}"),
@@ -341,12 +343,20 @@ fn plain(text: &str) -> String {
 const PULSE_PROMPT: &str = "Ты аналитик частной клиники. По данным дня дай главврачу итог: 3-5 пунктов, каждый с новой строки через \"- \". \
 Опирайся на цифры: записи, пришли, неявки, отмены, выручка, свободные окна, загрузка врачей, неделя для сравнения. \
 Назови проблему и конкретное действие (например, кому из врачей заполнить свободные окна, кого обзвонить). \
-Пиши по-русски, коротко, без вступления и без выдуманных данных. Деньги в тенге.";
+Пиши по-русски, коротко, без вступления и без выдуманных данных, не используй английские названия полей. Деньги в тенге.";
 
 #[derive(Deserialize)]
 struct PulseSummaryQuery {
     day: String,
     branch_id: Option<u64>,
+}
+
+fn tally_ru(tally: &Value) -> Value {
+    json!({
+        "записей": tally["records"], "пришли": tally["arrived"], "не_пришли": tally["missed"],
+        "ожидаются": tally["waiting"], "отменены": tally["cancelled"], "выручка_тг": tally["revenue"],
+        "план_тг": tally["planned"], "занято_минут": tally["booked"].as_i64().map(|s| s / 60),
+    })
 }
 
 async fn pulse_summary(
@@ -372,9 +382,14 @@ async fn pulse_summary(
     )
     .await?;
     let doctors: Vec<Value> = rows(&pulse["doctors"])
+        .filter(|d| {
+            !d["position"]
+                .as_str()
+                .is_some_and(|p| p.to_lowercase().contains("администратор"))
+        })
         .map(|d| {
             json!({
-                "врач": d["name"], "должность": d["position"], "итог": d["tally"],
+                "врач": d["name"], "должность": d["position"], "итог": tally_ru(&d["tally"]),
                 "смена_часов": d["shift"].as_i64().map(|s| s / 3600), "свободных_окон": d["free_slots"], "ближайшее_окно": d["next_free"],
             })
         })
@@ -384,9 +399,10 @@ async fn pulse_summary(
         *events.entry(kind).or_default() += 1;
     }
     let input = json!({
-        "день": q.day, "итог_дня": pulse["totals"], "свободных_окон": pulse["free_slots"],
-        "врачи": doctors, "неделя": pulse["week"], "изменения_за_день": events,
-        "пояснение": "records записи, arrived пришли, missed неявки, waiting ожидаются, cancelled отменены, revenue выручка, planned план, booked занято секунд",
+        "день": q.day, "итог_дня": tally_ru(&pulse["totals"]), "свободных_окон": pulse["free_slots"],
+        "врачи": doctors, "изменения_за_день": events,
+        "неделя": rows(&pulse["week"]).map(|w| json!({ "день": w["day"], "итог": tally_ru(&w["tally"]) })).collect::<Vec<_>>(),
+        "пояснение": "статусы «пришли» и «не пришли» отмечает регистратура в МИС, «ожидаются» значит ещё не отмечены",
     });
     let ai = assistant(&state, user)?;
     let text = ai
@@ -404,7 +420,7 @@ const APP_GUIDE: &str = "Как пользоваться приложением:
 Протоколы осмотров, назначения, анализы и платежи: вкладка «Медкарта». Написать лечащему врачу можно во вкладке «Чаты».";
 
 const DESK_PROMPT: &str = "Ты ассистент регистратуры клиники в мобильном приложении. Отвечаешь пациенту в чате с клиникой. Правила: \
-1) Отвечай на языке пациента (русский, казахский или английский), коротко: 1-4 предложения, без markdown и списков. \
+1) Отвечай на языке последнего сообщения пациента (русский, казахский или английский), коротко: 1-4 предложения, без markdown и списков. \
 2) Используй только факты из раздела ДАННЫЕ: услуги, цены, врачи, филиалы, визиты пациента, инструкция к приложению. Ничего не выдумывай, особенно цены, время и адреса. \
 3) Не ставь диагноз и не назначай лечение или лекарства. По жалобам можешь подсказать, к какому специалисту из списка врачей записаться. \
 4) Если описаны признаки неотложного состояния (боль в груди, одышка, потеря сознания, сильное кровотечение, признаки инсульта, высокая температура у ребёнка), первым делом скажи звонить 103. \
@@ -456,8 +472,19 @@ async fn try_desk_reply(state: &AppState, user: &User, message_id: i64) -> AppRe
             format!("{who}: {}", clip(m["text"].as_str().unwrap_or_default(), 600))
         })
         .collect();
+    let kazakh = recent
+        .iter()
+        .rev()
+        .find(|m| m["author"] == "patient")
+        .and_then(|m| m["text"].as_str())
+        .is_some_and(|text| text.chars().any(|c| "әғқңөұүһіӘҒҚҢӨҰҮҺІ".contains(c)));
+    let language = if kazakh {
+        " Пациент пишет по-казахски: ответь на казахском языке."
+    } else {
+        ""
+    };
     let prompt = format!(
-        "ДАННЫЕ\n{knowledge}\n\nПЕРЕПИСКА\n{}\n\nНапиши следующий ответ клиники.",
+        "ДАННЫЕ\n{knowledge}\n\nПЕРЕПИСКА\n{}\n\nНапиши следующий ответ клиники.{language}",
         dialog.join("\n")
     );
     let answer = match ai.complete(DESK_PROMPT, &prompt, 400).await {
@@ -601,6 +628,7 @@ mod tests {
             plain("## Главное\n* **ОРВИ** 12.11\n\n• кашель"),
             "Главное\n- ОРВИ 12.11\n- кашель"
         );
+        assert_eq!(plain("MD — 8000 тг"), "MD - 8000 тг");
     }
 
     #[test]

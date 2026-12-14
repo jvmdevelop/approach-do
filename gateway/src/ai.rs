@@ -10,7 +10,7 @@ use tokio::sync::Semaphore;
 use crate::limit::RateLimit;
 
 pub const DEFAULT_URL: &str = "https://integrate.api.nvidia.com/v1";
-pub const DEFAULT_MODEL: &str = "meta/llama-3.3-70b-instruct";
+pub const DEFAULT_MODEL: &str = "nvidia/nemotron-3-ultra-550b-a55b";
 const TIMEOUT: Duration = Duration::from_secs(45);
 const PARALLEL: usize = 4;
 const PER_MINUTE: u32 = 35;
@@ -94,6 +94,7 @@ impl Ai {
             "top_p": 0.9,
             "max_tokens": max_tokens,
             "stream": false,
+            "chat_template_kwargs": { "enable_thinking": false },
         });
         let response = self
             .http
