@@ -67,6 +67,7 @@ pub struct Config {
     pub doctor_links: Vec<Vec<(String, u64)>>,
     pub managers: Vec<AccountSeed>,
     pub whatsapp: Option<(String, String, String)>,
+    pub showcase: Vec<Showcase>,
 }
 
 impl Config {
@@ -108,6 +109,9 @@ impl Config {
                     let url = var("GREEN_API_URL").unwrap_or_else(|| "https://api.green-api.com".to_owned());
                     (url, instance, token)
                 }),
+            showcase: var("GATEWAY_SHOWCASE")
+                .map(|value| parse_showcase(&value))
+                .unwrap_or_default(),
             doctor_links: var("GATEWAY_DOCTOR_LINKS")
                 .map(|value| parse_links(&value))
                 .unwrap_or_default(),
@@ -136,6 +140,30 @@ pub fn parse_accounts(value: &str) -> Vec<AccountSeed> {
                 clinic: clinic.to_owned(),
                 login,
                 password: password.to_owned(),
+            })
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Showcase {
+    pub clinic: String,
+    pub role: String,
+    pub login: String,
+}
+
+pub fn parse_showcase(value: &str) -> Vec<Showcase> {
+    value
+        .split(';')
+        .filter_map(|entry| {
+            let mut parts = entry.trim().splitn(3, ':');
+            let (clinic, role, login) = (parts.next()?.trim(), parts.next()?.trim(), parts.next()?.trim());
+            (!clinic.is_empty() && matches!(role, "patient" | "doctor" | "manager") && !login.is_empty()).then(|| {
+                Showcase {
+                    clinic: clinic.to_owned(),
+                    role: role.to_owned(),
+                    login: login.to_lowercase(),
+                }
             })
         })
         .collect()
@@ -181,6 +209,25 @@ mod tests {
                 login: "ivanov".into(),
                 password: "long:pass".into()
             }]
+        );
+    }
+
+    #[test]
+    fn parses_showcase_and_skips_unknown_roles() {
+        assert_eq!(
+            parse_showcase("clinic-1:patient:+7 777 788 88 88; clinic-1:admin:x; clinic-1:doctor:Li"),
+            vec![
+                Showcase {
+                    clinic: "clinic-1".into(),
+                    role: "patient".into(),
+                    login: "+7 777 788 88 88".into()
+                },
+                Showcase {
+                    clinic: "clinic-1".into(),
+                    role: "doctor".into(),
+                    login: "li".into()
+                },
+            ]
         );
     }
 

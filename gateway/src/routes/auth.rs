@@ -19,6 +19,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route("/api/auth/login", post(login))
         .route("/api/auth/code", post(request_code))
         .route("/api/auth/code/verify", post(verify_code))
+        .route("/api/auth/showcase", get(showcase_list).post(showcase_login))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/me", get(me))
 }
@@ -89,7 +90,46 @@ async fn login(State(state): State<AppState>, Json(body): Json<LoginBody>) -> Ap
 }
 
 pub(super) fn code_login(state: &AppState, clinic: &str) -> bool {
-    demo::is_demo(clinic) || state.whatsapp.is_some()
+    demo::is_demo(clinic) || state.whatsapp.is_some() || state.showcase.iter().any(|(c, _, _)| c == clinic)
+}
+
+fn is_showcase(state: &AppState, clinic: &str, role: Role, login: &str) -> bool {
+    state
+        .showcase
+        .iter()
+        .any(|(c, r, l)| c == clinic && *r == role && l == login)
+}
+
+fn showcase_user(state: &AppState, role: Role) -> AppResult<Option<User>> {
+    for (clinic, r, login) in state.showcase.iter() {
+        if *r == role
+            && state.clinics.get(clinic).is_some()
+            && let Some(user) = state.store.find_user(clinic, role, login)?
+        {
+            return Ok(Some(user));
+        }
+    }
+    Ok(None)
+}
+
+async fn showcase_list(State(state): State<AppState>) -> AppResult<Json<Value>> {
+    let mut list = Vec::new();
+    for role in [Role::Patient, Role::Doctor, Role::Manager] {
+        if let Some(user) = showcase_user(&state, role)? {
+            list.push(json!({ "role": role.as_str(), "clinic": user.clinic, "name": user.name }));
+        }
+    }
+    Ok(Json(json!(list)))
+}
+
+#[derive(Deserialize)]
+struct ShowcaseBody {
+    role: Role,
+}
+
+async fn showcase_login(State(state): State<AppState>, Json(body): Json<ShowcaseBody>) -> AppResult<Json<Value>> {
+    let user = showcase_user(&state, body.role)?.ok_or(AppError::InvalidCredentials)?;
+    Ok(Json(start_session(&state, &user)?))
 }
 
 #[derive(Deserialize)]
@@ -118,7 +158,7 @@ async fn request_code(State(state): State<AppState>, Json(body): Json<CodeReques
         return Ok(Json(json!({ "sent": true })));
     };
     let code = state.codes.issue(&key, auth::unix_now())?;
-    if demo::is_demo(&body.clinic) {
+    if demo::is_demo(&body.clinic) || is_showcase(&state, &body.clinic, body.role, &login) {
         return Ok(Json(json!({ "sent": true, "demo_code": code })));
     }
     let phone = auth::normalize_phone(&user.login).ok_or(AppError::Conflict("no_phone"))?;

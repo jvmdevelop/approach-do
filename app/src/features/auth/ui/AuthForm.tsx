@@ -28,16 +28,11 @@ import { AuthHeader } from "./AuthHeader";
 import { PasswordField } from "./PasswordField";
 import { ConsentNote } from "../../privacy/ui/ConsentNote";
 
-const DEMO_CLINIC = "demo";
-const DEMO_PATIENT = "+7 701 000 00 01";
-const DEMO_DOCTOR = "isaeva";
-const DEMO_MANAGER = "director";
-const DEMO_PASSWORD = "demo1234";
-
 export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
   const { t } = useTranslation();
   const session = useSession();
   const clinics = useResource("clinics", api.clinics);
+  const showcase = useResource("showcase", api.showcase);
   const [role, setRole] = useState<Role>("patient");
   const [clinicId, setClinicId] = useState("");
   const [identifier, setIdentifier] = useState("");
@@ -53,7 +48,9 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
   const [demoCode, setDemoCode] = useState<string | null>(null);
 
   const clinicList = clinics.data ?? [];
-  const demoClinic = clinicList.find((item) => item.id === DEMO_CLINIC);
+  const showcaseList = showcase.data ?? [];
+  const showcaseClinic = clinicList.find((item) => item.id === showcaseList[0]?.clinic);
+  const hasShowcase = (next: Role) => showcaseList.some((item) => item.role === next);
   const clinic = clinicList.find((item) => item.id === clinicId) ?? clinicList[0];
   const identifierError =
     touched &&
@@ -91,11 +88,16 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
     }
   }
 
-  function tryAs(next: Role) {
-    if (!demoClinic) return;
+  async function tryAs(next: Role) {
     setError(null);
-    const identifier = next === "patient" ? DEMO_PATIENT : next === "doctor" ? DEMO_DOCTOR : DEMO_MANAGER;
-    void enter({ role: next, clinic: demoClinic, identifier, password: DEMO_PASSWORD }, false);
+    setPending(true);
+    try {
+      session.signIn(await api.showcaseLogin(next), false);
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setPending(false);
+    }
   }
 
   async function submitCode() {
@@ -143,22 +145,18 @@ export function AuthForm({ onFirstVisit }: { onFirstVisit: () => void }) {
             <b>{t("auth.demoHint")}</b>
           </Alert>
         )}
-        {demoClinic && (
+        {showcaseClinic && (
           <Box sx={{ p: 2, borderRadius: 3, bgcolor: "action.hover" }}>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1.25 }}>
-              {t("auth.tryTitle", { clinic: demoClinic.name })}
+              {t("auth.tryTitle", { clinic: showcaseClinic.name })}
             </Typography>
-            <Stack direction="row" spacing={1.25}>
-              <Button fullWidth variant="outlined" disabled={pending} onClick={() => tryAs("patient")}>
-                {t("auth.tryPatient")}
-              </Button>
-              <Button fullWidth variant="outlined" disabled={pending} onClick={() => tryAs("doctor")}>
-                {t("auth.tryDoctor")}
-              </Button>
+            <Stack spacing={1.25}>
+              {(["patient", "doctor", "manager"] as const).filter(hasShowcase).map((next) => (
+                <Button key={next} fullWidth variant="outlined" disabled={pending} onClick={() => void tryAs(next)}>
+                  {t(next === "patient" ? "auth.tryPatient" : next === "doctor" ? "auth.tryDoctor" : "auth.tryManager")}
+                </Button>
+              ))}
             </Stack>
-            <Button fullWidth variant="outlined" disabled={pending} onClick={() => tryAs("manager")} sx={{ mt: 1.25 }}>
-              {t("auth.tryManager")}
-            </Button>
           </Box>
         )}
         <ToggleButtonGroup

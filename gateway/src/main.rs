@@ -59,6 +59,20 @@ async fn run(config: Config, args: &[String]) -> Result<(), String> {
         }
     }
     let mut state = AppState::new(clinics, store, config.source_id);
+    state.showcase = std::sync::Arc::new(
+        config
+            .showcase
+            .iter()
+            .filter_map(|item| {
+                let role = Role::parse(&item.role)?;
+                let login = match role {
+                    Role::Patient => auth::normalize_phone(&item.login)?,
+                    Role::Doctor | Role::Manager => item.login.clone(),
+                };
+                Some((item.clinic.clone(), role, login))
+            })
+            .collect(),
+    );
     if let Some((url, instance, token)) = &config.whatsapp {
         state.whatsapp = Some(std::sync::Arc::new(mydoc_gateway::codes::WhatsApp::new(
             url, instance, token,

@@ -31,6 +31,7 @@ pub struct AppState {
     pub codes: Arc<Codes>,
     pub whatsapp: Option<Arc<WhatsApp>>,
     pub source_id: Option<u64>,
+    pub showcase: Arc<Vec<(String, crate::store::Role, String)>>,
 }
 
 pub fn query<const N: usize>(pairs: [(&str, String); N]) -> Query {
@@ -53,6 +54,7 @@ impl AppState {
             codes: Arc::new(Codes::default()),
             whatsapp: None,
             source_id,
+            showcase: Arc::new(Vec::new()),
         }
     }
 

@@ -7,6 +7,3 @@ services:
     dockerfilePath: ./gateway/Dockerfile
     dockerContext: ./gateway
     healthCheckPath: /api/health
-    envVars:
-      - key: GATEWAY_DEMO_CLINIC
-        value: Клиника Дария (тестовая)

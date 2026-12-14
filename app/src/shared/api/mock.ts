@@ -649,6 +649,7 @@ export async function mockRequest(method: string, rawPath: string, body: unknown
   const input = (body ?? {}) as Record<string, unknown>;
 
   if (path === "/api/clinics") return ok(data.map((d) => d.clinic));
+  if (path === "/api/auth/showcase" && method === "GET") return ok([]);
   const publicMatch = path.match(/^\/api\/public\/([^/]+)\/(.+)$/);
   if (publicMatch) {
     const clinic = data.find((d) => d.clinic.id === publicMatch[1]);

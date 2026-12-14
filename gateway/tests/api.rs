@@ -126,6 +126,10 @@ struct Harness {
 
 impl Harness {
     async fn new() -> Self {
+        Self::with_showcase(Vec::new()).await
+    }
+
+    async fn with_showcase(showcase: Vec<(String, Role, String)>) -> Self {
         let fake = Arc::new(Fake::default());
         let mydoc = Router::new()
             .route("/journal", get(fake_journal))
@@ -181,7 +185,8 @@ impl Harness {
                 password_hash: &hash,
             })
             .unwrap();
-        let state = AppState::new(Clinics::from_clients(vec![(clinic, client)]), store, None);
+        let mut state = AppState::new(Clinics::from_clients(vec![(clinic, client)]), store, None);
+        state.showcase = Arc::new(showcase);
         let base = spawn(app(state, &[])).await;
         Self {
             base,
@@ -477,6 +482,58 @@ async fn seeings_follow_cursor_to_the_last_page() {
         (200, json!([{ "id": 1, "status": 1 }, { "id": 2, "status": 1 }]))
     );
     assert_eq!(h.fake.count("seeing"), 2);
+}
+
+#[tokio::test]
+async fn showcase_accounts_sign_in_without_password_and_see_code_on_screen() {
+    let plain = Harness::new().await;
+    let (status, list) = plain.get("", "/api/auth/showcase").await;
+    assert_eq!((status, list), (200, json!([])));
+    let response = plain
+        .http
+        .post(format!("{}/api/auth/showcase", plain.base))
+        .json(&json!({ "role": "patient" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 401);
+
+    let h = Harness::with_showcase(vec![("clinic-1".into(), Role::Patient, "77011112233".into())]).await;
+    let (_, list) = h.get("", "/api/auth/showcase").await;
+    assert_eq!(
+        list,
+        json!([{ "role": "patient", "clinic": "clinic-1", "name": "Сейткали Айгерим" }])
+    );
+    let session: Value = h
+        .http
+        .post(format!("{}/api/auth/showcase", h.base))
+        .json(&json!({ "role": "patient" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(session["user"]["personId"], json!(MY_PATIENT));
+    let response = h
+        .http
+        .post(format!("{}/api/auth/showcase", h.base))
+        .json(&json!({ "role": "doctor" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status().as_u16(), 401);
+
+    let code = |role: &str, login: &str| {
+        h.http
+            .post(format!("{}/api/auth/code", h.base))
+            .json(&json!({ "clinic": "clinic-1", "role": role, "login": login }))
+            .send()
+    };
+    let answer: Value = code("patient", "+7 701 111 22 33").await.unwrap().json().await.unwrap();
+    assert!(answer["demo_code"].as_str().is_some_and(|c| c.len() == 6), "{answer}");
+    let other = code("doctor", "akhmetova").await.unwrap();
+    assert_eq!(other.status().as_u16(), 409);
 }
 
 #[tokio::test]

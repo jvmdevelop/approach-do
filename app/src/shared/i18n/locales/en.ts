@@ -7,7 +7,7 @@ export const en: Messages = {
     code: "6-digit code",
     getCode: "Get code",
     codeSent: "The code was sent to WhatsApp on the number in your card. It is valid for 5 minutes.",
-    demoCode: "Test clinic: your code is {{code}}. In a real clinic it comes to WhatsApp.",
+    demoCode: "Test account: your code is {{code}}. A real number gets it in WhatsApp.",
     manager: "Manager",
     connecting: "Connecting to the server. The first launch may take up to a minute",
     forgot: "Forgot your password?",

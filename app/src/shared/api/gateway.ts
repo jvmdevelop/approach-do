@@ -54,6 +54,8 @@ export const api = {
     request<{ sent: boolean; demo_code?: string }>("POST", "/api/auth/code", { clinic, role, login }),
   verifyCode: (clinic: ClinicId, role: Role, login: string, code: string) =>
     request<AuthResult>("POST", "/api/auth/code/verify", { clinic, role, login, code }),
+  showcase: () => request<{ role: Role; clinic: ClinicId; name: string }[]>("GET", "/api/auth/showcase"),
+  showcaseLogin: (role: Role) => request<AuthResult>("POST", "/api/auth/showcase", { role }),
   register: (body: RegisterRequest) => request<RegisterResult>("POST", "/api/auth/register", body),
   logout: () => request<{ ok: boolean }>("POST", "/api/auth/logout"),
   me: () => request<SessionUser>("GET", "/api/auth/me"),
