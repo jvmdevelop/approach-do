@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     sync::Arc,
     time::Duration,
 };
@@ -152,6 +152,49 @@ pub async fn catalog(state: &AppState, clinic: &str, branch_id: u64) -> AppResul
     Ok(json!({ "categories": categories, "services": items, "mode": "request" }))
 }
 
+pub struct Card {
+    pub position: Option<String>,
+    pub photo: Option<String>,
+}
+
+pub async fn staff_cards(state: &AppState, clinic: &str) -> HashMap<u64, Card> {
+    let Ok(branches) = state
+        .directory(clinic, "branches", query([("limit", "100".into())]))
+        .await
+    else {
+        return HashMap::new();
+    };
+    let mut cards = HashMap::new();
+    for id in rows(&branches).filter_map(|b| b["id"].as_u64()) {
+        let Ok(list) = state
+            .directory(clinic, "compilereviews", query([("branch_id", id.to_string())]))
+            .await
+        else {
+            continue;
+        };
+        for row in rows(&list) {
+            let Some(id) = row["id"].as_u64() else {
+                continue;
+            };
+            let text = |key: &str| {
+                row[key]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned)
+            };
+            let photo = text("photo").filter(|url| url.starts_with("https://"));
+            let card = cards.entry(id).or_insert(Card {
+                position: None,
+                photo: None,
+            });
+            card.position = card.position.take().or_else(|| text("position"));
+            card.photo = card.photo.take().or(photo);
+        }
+    }
+    cards
+}
+
 pub async fn staff(state: &AppState, clinic: &str, branch_id: u64, service_ids: &str) -> AppResult<Value> {
     let ids = parse_ids(service_ids);
     let masters = masters_for(&*journal(state, clinic).await?, branch_id, &ids);
@@ -173,9 +216,18 @@ pub async fn staff(state: &AppState, clinic: &str, branch_id: u64, service_ids: 
             .find(|p| p["id"].as_u64() == Some(id))
             .map(|p| p["name"].clone())
     };
+    let cards = staff_cards(state, clinic).await;
     let doctors: Vec<Value> = rows(&users)
-        .filter(|u| u["id"].as_u64().is_some_and(|id| masters.contains(&id)))
-        .map(|u| json!({ "id": u["id"], "fullname": u["fullname"], "position": position(u), "photo": null, "reviews_count": 0, "rating": null, "duration": duration, "cost": cost }))
+        .filter_map(|u| u["id"].as_u64().filter(|id| masters.contains(id)).map(|id| (id, u)))
+        .map(|(id, u)| {
+            let card = cards.get(&id);
+            let position = card
+                .and_then(|c| c.position.clone())
+                .map(Value::from)
+                .or_else(|| position(u));
+            let photo = card.and_then(|c| c.photo.clone());
+            json!({ "id": id, "fullname": u["fullname"], "position": position, "photo": photo, "reviews_count": 0, "rating": null, "duration": duration, "cost": cost })
+        })
         .collect();
     Ok(json!(doctors))
 }

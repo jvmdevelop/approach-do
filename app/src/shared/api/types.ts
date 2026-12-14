@@ -296,7 +296,7 @@ export type Schedule = {
   travel?: number;
 };
 
-export type StaffName = { id: number; fullname: string };
+export type StaffName = { id: number; fullname: string; position?: string | null; photo?: string | null };
 
 export class ApiFailure extends Error {
   constructor(

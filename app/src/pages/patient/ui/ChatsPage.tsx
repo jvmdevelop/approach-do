@@ -6,7 +6,7 @@ import { api } from "../../../shared/api/gateway";
 import type { ChatThread } from "../../../shared/api/types";
 import { ErrorState, LoadingList, SectionTitle } from "../../../shared/ui/states";
 import { useActiveSession } from "../../../entities/session/model/session";
-import { useStaffNames } from "../../../entities/clinic/model/directory";
+import { useStaff } from "../../../entities/clinic/model/directory";
 import { ChatList, type ChatContact } from "../../../features/chat/ui/ChatList";
 import { ChatScreen } from "../../../features/chat/ui/ChatScreen";
 import type { Threads } from "../../../features/chat/model/useThreads";
@@ -16,7 +16,7 @@ const DESK = 0;
 export function ChatsPage({ threads }: { threads: Threads }) {
   const { t } = useTranslation();
   const { session } = useActiveSession();
-  const staff = useStaffNames(session.clinic.id);
+  const staff = useStaff(session.clinic.id);
   const [open, setOpen] = useState<ChatThread | null>(null);
 
   const contact = (thread: ChatThread): ChatContact =>
@@ -27,7 +27,11 @@ export function ChatsPage({ threads }: { threads: Threads }) {
           subtitle: t("chat.desk"),
           icon: <LocalHospitalOutlinedIcon />,
         }
-      : { thread, title: staff.get(thread.doctor_id) ?? `#${thread.doctor_id}`, subtitle: t("chat.doctor") };
+      : {
+          thread,
+          title: staff.get(thread.doctor_id)?.fullname ?? `#${thread.doctor_id}`,
+          subtitle: staff.get(thread.doctor_id)?.position || t("chat.doctor"),
+        };
 
   const contacts = [...(threads.data ?? [])]
     .sort(

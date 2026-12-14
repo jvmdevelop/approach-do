@@ -50,7 +50,7 @@ import { setReminders } from "../../../shared/lib/reminders";
 import { invalidate, useResource } from "../../../shared/lib/useResource";
 import { ErrorState, LoadingList, SectionTitle, errorText } from "../../../shared/ui/states";
 import { useActiveSession } from "../../../entities/session/model/session";
-import { useBranches, useServiceNames, useStaffNames } from "../../../entities/clinic/model/directory";
+import { useBranches, useServiceNames, useStaff } from "../../../entities/clinic/model/directory";
 import type { BookingPreset } from "../../../features/booking/ui/BookingWizard";
 import { MoveVisit } from "../../../features/reschedule/ui/MoveVisit";
 import { useOffers } from "../../../features/waitlist/model/useOffers";
@@ -84,7 +84,8 @@ export function VisitsPage({ onBook, onBookAgain }: VisitsPageProps) {
   );
   const { offers, reload: reloadOffers } = useOffers(`${clinic}:offers:${session.personId}`, waiting);
   const services = useServiceNames(clinic, session.branchId);
-  const staff = useStaffNames(clinic);
+  const people = useStaff(clinic);
+  const staff = new Map([...people].map(([id, user]) => [id, user.fullname]));
   const branches = useBranches(clinic);
   const place = (r: JournalRecord) => {
     const branch = branches.data?.find((b) => b.id === (r.branch_id || session.branchId));
@@ -294,6 +295,8 @@ export function VisitsPage({ onBook, onBookAgain }: VisitsPageProps) {
           record={next}
           title={title(next)}
           doctor={doctor(next)}
+          position={people.get(next.master_id)?.position ?? undefined}
+          photo={people.get(next.master_id)?.photo ?? undefined}
           place={place(next)}
           onCancel={() => setToCancel(next)}
           onMove={canMove(next) ? () => setToMove(next) : undefined}
@@ -445,6 +448,8 @@ function NextVisit({
   record,
   title,
   doctor,
+  position,
+  photo,
   place,
   onCancel,
   onMove,
@@ -454,6 +459,8 @@ function NextVisit({
   record: JournalRecord;
   title: string;
   doctor: string;
+  position?: string;
+  photo?: string;
   place: string;
   onCancel: () => void;
   onMove?: () => void;
@@ -540,13 +547,16 @@ function NextVisit({
           position: "relative",
         }}
       >
-        <Avatar sx={{ width: 40, height: 40, bgcolor: "#fff", color: "primary.main", fontSize: 14, fontWeight: 700 }}>
+        <Avatar
+          src={photo}
+          sx={{ width: 40, height: 40, bgcolor: "#fff", color: "primary.main", fontSize: 14, fontWeight: 700 }}
+        >
           {initials(doctor || title)}
         </Avatar>
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography sx={{ fontWeight: 600, lineHeight: 1.3 }}>{title}</Typography>
           <Typography noWrap sx={{ fontSize: 13, opacity: 0.85 }}>
-            {doctor}
+            {[doctor, position].filter(Boolean).join(" · ")}
           </Typography>
         </Box>
         {total > 0 && (

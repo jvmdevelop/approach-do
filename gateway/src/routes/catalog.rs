@@ -152,11 +152,20 @@ async fn dir_staff(State(state): State<AppState>, current: CurrentUser) -> AppRe
     let users = state
         .directory(&current.user.clinic, "users", query([("limit", "100".into())]))
         .await?;
+    let cards = requests::staff_cards(&state, &current.user.clinic).await;
     let public: Vec<Value> = users
         .as_array()
         .into_iter()
         .flatten()
-        .map(|u| json!({ "id": u["id"], "fullname": u["fullname"] }))
+        .map(|u| {
+            let card = u["id"].as_u64().and_then(|id| cards.get(&id));
+            json!({
+                "id": u["id"],
+                "fullname": u["fullname"],
+                "position": card.and_then(|c| c.position.as_deref()),
+                "photo": card.and_then(|c| c.photo.as_deref()),
+            })
+        })
         .collect();
     Ok(Json(json!(public)))
 }

@@ -141,6 +141,12 @@ impl AppState {
                 query([("branch_id", id.to_string()), ("limit", "100".into())]),
             )
             .await?;
+            if let Err(error) = self
+                .directory(clinic, "compilereviews", query([("branch_id", id.to_string())]))
+                .await
+            {
+                tracing::debug!(clinic, branch = id, ?error, "staff summary unavailable");
+            }
         }
         self.journals.get(self, clinic).await?;
         Ok(())

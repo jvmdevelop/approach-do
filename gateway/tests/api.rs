@@ -150,6 +150,11 @@ impl Harness {
             .route("/users", get(|| async { ok(json!([{ "id": DOCTOR, "fullname": "Ахметова Д. Б.", "username": "akhmetova" }])) }))
             .route("/userpositions", get(|| async { ok(json!([{ "user_id": DOCTOR, "pos_id": "7" }])) }))
             .route("/positions", get(|| async { ok(json!([{ "id": 7, "name": "Терапевт" }])) }))
+            .route("/branches", get(|| async { ok(json!([{ "id": 1, "name": "Центр" }])) }))
+            .route("/compilereviews", get(|Query(q): Query<HashMap<String, String>>| async move {
+                if q.get("branch_id").map(String::as_str) != Some("1") { return ok(json!([])); }
+                ok(json!([{ "id": DOCTOR, "fullname": "Ахметова Д. Б.", "photo": "assets/img/masters/a.jpg", "reviews_count": 3, "position": "Врач-терапевт" }]))
+            }))
             .route("/appointments", post(fake_post_appointment))
             .route("/appointments/{id}", delete(fake_delete_appointment))
             .with_state(Arc::clone(&fake));
@@ -388,7 +393,7 @@ async fn empty_online_booking_falls_back_to_requests() {
     let (_, staff) = h.get("", &format!("{public}/staff?branch_id=1&service_ids=101")).await;
     assert_eq!(
         (&staff[0]["id"], &staff[0]["position"]),
-        (&json!(DOCTOR), &json!("Терапевт"))
+        (&json!(DOCTOR), &json!("Врач-терапевт"))
     );
 
     let slots_url = format!("{public}/slots?branch_id=1&service_ids=101&staff_id={DOCTOR}");
@@ -1224,5 +1229,17 @@ async fn people_go_ahead_of_background_requests_to_mydoc() {
     assert_eq!(
         *order.lock().unwrap(),
         ["first", "warm-a", "person-a", "person-b", "warm-b"]
+    );
+}
+
+#[tokio::test]
+async fn staff_directory_shows_position_but_not_review_counts() {
+    let h = Harness::new().await;
+    let token = h.token("patient", "+7 701 111-22-33", "patient-pass").await;
+    let (status, staff) = h.get(&token, "/api/dir/staff").await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        staff,
+        json!([{ "id": DOCTOR, "fullname": "Ахметова Д. Б.", "position": "Врач-терапевт", "photo": null }])
     );
 }
