@@ -128,7 +128,7 @@ async fn public_slots(
         .cached(&clinic, "bookingavailability", params, Duration::from_secs(20))
         .await?;
     requests::split_windows(&mut availability);
-    requests::drop_elsewhere(&state, &clinic, q.staff_id, &mut availability).await;
+    requests::drop_elsewhere(&state, &clinic, q.branch_id, q.staff_id, &mut availability).await;
     Ok(Json(availability))
 }
 

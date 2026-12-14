@@ -357,15 +357,36 @@ fn with_travel(busy: &[Elsewhere]) -> Vec<(i64, i64)> {
     busy.iter().map(|b| (b.from - TRAVEL, b.to + TRAVEL)).collect()
 }
 
+pub fn other_branch_times(journal: &Value, branch_id: u64, master_id: u64, day: i64) -> Vec<(i64, i64)> {
+    rows(journal)
+        .filter(|r| {
+            r["master_id"].as_u64() == Some(master_id)
+                && r["day"].as_i64() == Some(day)
+                && r["rec_status"].as_i64() != Some(0)
+                && r["branch_id"].as_u64().is_some_and(|b| b != branch_id)
+        })
+        .filter_map(|r| Some((r["timefrom"].as_i64()? - TRAVEL, r["timeto"].as_i64()? + TRAVEL)))
+        .collect()
+}
+
+async fn busy_around(state: &AppState, clinic: &str, branch_id: u64, master_id: u64, day: i64) -> Vec<(i64, i64)> {
+    let mut busy = with_travel(&elsewhere(state, clinic, master_id, day).await);
+    match journal(state, clinic).await {
+        Ok(records) => busy.extend(other_branch_times(&records, branch_id, master_id, day)),
+        Err(_) => tracing::warn!(clinic, "journal unavailable for branch check"),
+    }
+    busy
+}
+
 fn clashes(busy: &[(i64, i64)], from: i64, to: i64) -> bool {
     busy.iter().any(|(start, end)| from < *end && to > *start)
 }
 
-pub async fn drop_elsewhere(state: &AppState, clinic: &str, master_id: u64, availability: &mut Value) {
+pub async fn drop_elsewhere(state: &AppState, clinic: &str, branch_id: u64, master_id: u64, availability: &mut Value) {
     let Some(day) = availability["date_ts"].as_i64() else {
         return;
     };
-    let busy = with_travel(&elsewhere(state, clinic, master_id, day).await);
+    let busy = busy_around(state, clinic, branch_id, master_id, day).await;
     if busy.is_empty() {
         return;
     }
@@ -381,7 +402,7 @@ pub async fn drop_elsewhere(state: &AppState, clinic: &str, master_id: u64, avai
 
 pub async fn ensure_free_elsewhere(state: &AppState, b: &Booking<'_>) -> AppResult<()> {
     let day = almaty_midnight(b.day);
-    let busy = with_travel(&elsewhere(state, b.clinic, b.master_id, day).await);
+    let busy = busy_around(state, b.clinic, b.branch_id, b.master_id, day).await;
     if busy.is_empty() {
         return Ok(());
     }
@@ -485,6 +506,22 @@ pub fn reschedule(state: &AppState, b: &Booking<'_>, checked: &CheckedBooking, i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_doctor_in_another_branch_blocks_time_with_travel() {
+        let journal = json!([
+            { "master_id": 437, "day": 100, "branch_id": 2, "rec_status": 1, "timefrom": 36000, "timeto": 37800 },
+            { "master_id": 437, "day": 100, "branch_id": 19, "rec_status": 1, "timefrom": 50000, "timeto": 51800 },
+            { "master_id": 437, "day": 100, "branch_id": 2, "rec_status": 0, "timefrom": 60000, "timeto": 61800 },
+            { "master_id": 439, "day": 100, "branch_id": 2, "rec_status": 1, "timefrom": 36000, "timeto": 37800 },
+            { "master_id": 437, "day": 200, "branch_id": 2, "rec_status": 1, "timefrom": 36000, "timeto": 37800 },
+        ]);
+        assert_eq!(
+            other_branch_times(&journal, 19, 437, 100),
+            vec![(36000 - TRAVEL, 37800 + TRAVEL)]
+        );
+        assert!(other_branch_times(&journal, 2, 437, 100) == vec![(50000 - TRAVEL, 51800 + TRAVEL)]);
+    }
 
     #[test]
     fn splits_windows_into_visits() {
