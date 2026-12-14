@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Alert, Box, Button, Card, Stack, Typography } from "@mui/material";
-import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import { useTranslation } from "react-i18next";
 import type { AiText } from "../../../shared/api/types";
 import { errorText } from "../../../shared/ui/states";
@@ -36,7 +35,6 @@ export function AiSummary({ title, action, note, load }: AiSummaryProps) {
   return (
     <Card sx={{ p: 2 }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: "center", mb: text || empty || error ? 1.25 : 0 }}>
-        <AutoAwesomeRoundedIcon color="primary" fontSize="small" />
         <Typography sx={{ fontWeight: 700, flex: 1 }}>{title}</Typography>
         <Button size="small" variant={text ? "text" : "contained"} onClick={run} loading={busy}>
           {text ? t("ai.again") : action}

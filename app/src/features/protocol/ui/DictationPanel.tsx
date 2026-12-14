@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Alert, Box, Button, Chip, Collapse, Stack, TextField, Typography } from "@mui/material";
 import MicNoneRoundedIcon from "@mui/icons-material/MicNoneRounded";
-import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import { useTranslation } from "react-i18next";
 import { api } from "../../../shared/api/gateway";
 import type { AiProtocol } from "../../../shared/api/types";
@@ -117,7 +116,6 @@ export function DictationPanel({ keys, disabled, onApply }: DictationPanelProps)
               onClick={apply}
               disabled={locked || !text.trim()}
               loading={busy}
-              startIcon={ai ? <AutoAwesomeRoundedIcon /> : undefined}
               sx={{ flex: 1 }}
             >
               {t(ai ? "dictation.aiApply" : "dictation.apply")}
