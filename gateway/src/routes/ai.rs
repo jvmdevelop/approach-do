@@ -430,7 +430,7 @@ const DESK_PROMPT: &str = "Ты ассистент регистратуры кл
 
 pub(super) async fn desk_reply(state: AppState, user: User, message_id: i64) {
     tokio::time::sleep(DESK_PAUSE).await;
-    if let Err(error) = try_desk_reply(&state, &user, message_id).await {
+    if let Err(error) = crate::mydoc::in_background(try_desk_reply(&state, &user, message_id)).await {
         tracing::warn!(?error, "desk assistant did not answer");
     }
 }
