@@ -42,7 +42,13 @@ export type ResourceState<T> = { data: T | undefined; error: Error | null; loadi
 
 export function useResource<T>(key: string | null, fetcher: () => Promise<T>): ResourceState<T> {
   const cached = key ? cache.get(key) : undefined;
-  const [state, setState] = useState<{ data: T | undefined; error: Error | null; loading: boolean }>({
+  const [state, setState] = useState<{
+    key: string | null;
+    data: T | undefined;
+    error: Error | null;
+    loading: boolean;
+  }>({
+    key,
     data: cached && "value" in cached ? (cached.value as T) : undefined,
     error: null,
     loading: Boolean(key) && !(cached && "value" in cached),
@@ -54,7 +60,7 @@ export function useResource<T>(key: string | null, fetcher: () => Promise<T>): R
 
   useEffect(() => {
     if (!key) {
-      setState({ data: undefined, error: null, loading: false });
+      setState({ key, data: undefined, error: null, loading: false });
       return;
     }
     let active = true;
@@ -62,16 +68,18 @@ export function useResource<T>(key: string | null, fetcher: () => Promise<T>): R
     forceRef.current = false;
     const entry = cache.get(key);
     setState((current) => ({
-      data: entry && "value" in entry && !force ? (entry.value as T) : current.data,
+      key,
+      data: entry && "value" in entry && !force ? (entry.value as T) : current.key === key ? current.data : undefined,
       error: null,
       loading: true,
     }));
     load(key, () => fetcherRef.current(), force).then(
       (data) => {
-        if (active) setState({ data, error: null, loading: false });
+        if (active) setState({ key, data, error: null, loading: false });
       },
       (error: Error) => {
-        if (active) setState((current) => ({ data: current.data, error, loading: false }));
+        if (active)
+          setState((current) => ({ key, data: current.key === key ? current.data : undefined, error, loading: false }));
       },
     );
     return () => {
@@ -91,5 +99,11 @@ export function useResource<T>(key: string | null, fetcher: () => Promise<T>): R
       refreshListeners.delete(refetch);
     };
   }, []);
-  return { ...state, reload };
+
+  if (state.key !== key) {
+    const fresh = key ? cache.get(key) : undefined;
+    const data = fresh && "value" in fresh ? (fresh.value as T) : undefined;
+    return { data, error: null, loading: Boolean(key) && data === undefined, reload };
+  }
+  return { data: state.data, error: state.error, loading: state.loading, reload };
 }
