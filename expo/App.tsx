@@ -2,6 +2,7 @@ import { useRef, useState, type ComponentRef, type RefObject } from "react";
 import { Linking, Platform, StatusBar as SystemBar, useColorScheme, View } from "react-native";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as LocalAuthentication from "expo-local-authentication";
+import { File, Paths } from "expo-file-system";
 import { getLocales } from "expo-localization";
 import * as Print from "expo-print";
 import * as SecureStore from "expo-secure-store";
@@ -50,9 +51,13 @@ async function biometricKind() {
 }
 
 async function shareDocument(html: string, title: string) {
-  const { uri } = await Print.printToFileAsync({ html });
-  if (!(await Sharing.isAvailableAsync())) return false;
-  await Sharing.shareAsync(uri, { UTI: "com.adobe.pdf", mimeType: "application/pdf", dialogTitle: title });
+  const { base64 } = await Print.printToFileAsync({ html, base64: true });
+  if (!base64 || !(await Sharing.isAvailableAsync())) return false;
+  const name = title.replace(/[\\/:*?"<>|]+/g, " ").trim() || "MyDoc";
+  const file = new File(Paths.cache, `${name}.pdf`);
+  file.create({ overwrite: true });
+  await file.write(base64, { encoding: "base64" });
+  await Sharing.shareAsync(file.uri, { UTI: "com.adobe.pdf", mimeType: "application/pdf", dialogTitle: title });
   return true;
 }
 
