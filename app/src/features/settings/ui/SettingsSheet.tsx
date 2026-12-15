@@ -29,27 +29,15 @@ import { LockSettings } from "../../app-lock/ui/LockSettings";
 import { PrivacySheet } from "../../privacy/ui/PrivacySheet";
 import ShieldOutlinedIcon from "@mui/icons-material/ShieldOutlined";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useBackClose } from "../../../shared/lib/useBackClose";
 
 export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const theme = useThemePreference();
   const { session } = useSession();
   const [privacyOpen, setPrivacyOpen] = useState(false);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-
-  useEffect(() => {
-    if (!open) return;
-    window.history.pushState({ settings: true }, "");
-    const onPop = () => closeRef.current();
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, [open]);
-
-  function close() {
-    window.history.back();
-  }
+  const close = useBackClose(open, onClose);
   const language = getLanguagePreference();
   const systemLabel = languageOptions.find((item) => item.code === systemLanguage())?.label;
   const languages: { value: LanguagePreference; label: string; hint?: string }[] = [

@@ -5,6 +5,7 @@ import SendRoundedIcon from "@mui/icons-material/SendRounded";
 import { useTranslation } from "react-i18next";
 import type { ChatMessage } from "../../../shared/api/types";
 import { formatDate, formatTime } from "../../../shared/lib/format";
+import { useBackClose } from "../../../shared/lib/useBackClose";
 import { errorText, Spinner } from "../../../shared/ui/states";
 
 const POLL_MS = 4000;
@@ -37,9 +38,8 @@ export function ChatScreen({ title, subtitle, mine, note, showAuthor, load, send
   const lastId = useRef(0);
   const loadRef = useRef(load);
   loadRef.current = load;
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
   const endRef = useRef<HTMLDivElement>(null);
+  const close = useBackClose(true, onClose);
 
   const add = useCallback((fresh: ChatMessage[]) => {
     if (fresh.length === 0) return;
@@ -67,19 +67,8 @@ export function ChatScreen({ title, subtitle, mine, note, showAuthor, load, send
   }, [pull]);
 
   useEffect(() => {
-    window.history.pushState({ chat: true }, "");
-    const onPop = () => closeRef.current();
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
-
-  useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [messages.length]);
-
-  function close() {
-    window.history.back();
-  }
 
   async function submit() {
     const value = text.trim();
